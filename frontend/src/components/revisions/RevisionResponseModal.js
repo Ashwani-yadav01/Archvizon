@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { MessageSquare, X, AlertCircle, Send, CheckCircle2 } from 'lucide-react';
+import { MessageSquare, X, AlertCircle, Send } from 'lucide-react';
 import revisionService from '../../services/revisionService';
 
 export default function RevisionResponseModal({ revision, isOpen, onClose, onSuccess }) {
@@ -55,10 +55,10 @@ export default function RevisionResponseModal({ revision, isOpen, onClose, onSuc
           </div>
         </div>
 
-        {/* Client's Request Quote */}
+        {/* Requested Changes Quote */}
         <div className="p-3.5 rounded-xl bg-slate-950/80 border border-amber-800/40 text-xs mb-4">
-          <span className="text-amber-400 font-semibold block mb-1">Client Requested:</span>
-          <p className="text-slate-200 leading-relaxed italic">"{revision.description}"</p>
+          <span className="text-amber-400 font-semibold block mb-1">Requested Changes:</span>
+          <p className="text-slate-200 leading-relaxed italic">&ldquo;{revision.description}&rdquo;</p>
         </div>
 
         {error && (
@@ -99,7 +99,7 @@ export default function RevisionResponseModal({ revision, isOpen, onClose, onSuc
 
           <div>
             <label className="block text-xs font-medium text-slate-300 mb-1.5">
-              Artist / PM Explanation to Client
+              Artist / PM Explanation to Firm Owner
             </label>
             <textarea
               value={responseMsg}

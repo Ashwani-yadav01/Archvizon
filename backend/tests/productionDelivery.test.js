@@ -18,15 +18,15 @@ const notificationService = require('../src/services/notificationService');
 const deliverableService = require('../src/services/deliverableService');
 
 describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
-  const clientId = new mongoose.Types.ObjectId().toString();
-  const otherClientId = new mongoose.Types.ObjectId().toString();
+  const ownerId = new mongoose.Types.ObjectId().toString();
+  const otherOwnerId = new mongoose.Types.ObjectId().toString();
   const managerId = new mongoose.Types.ObjectId().toString();
   const adminId = new mongoose.Types.ObjectId().toString();
   const artistId = new mongoose.Types.ObjectId().toString();
   const unassignedArtistId = new mongoose.Types.ObjectId().toString();
 
-  const clientToken = signToken({ userId: clientId, email: 'client@archvizon.com', role: ROLES.CLIENT });
-  const otherClientToken = signToken({ userId: otherClientId, email: 'other_client@archvizon.com', role: ROLES.CLIENT });
+  const ownerToken = signToken({ userId: ownerId, email: 'owner@archvizon.com', role: ROLES.FIRM_OWNER });
+  const otherOwnerToken = signToken({ userId: otherOwnerId, email: 'other_owner@archvizon.com', role: ROLES.FIRM_OWNER });
   const managerToken = signToken({ userId: managerId, email: 'pm@archvizon.com', role: ROLES.PROJECT_MANAGER });
   const adminToken = signToken({ userId: adminId, email: 'admin@archvizon.com', role: ROLES.ADMIN });
   const artistToken = signToken({ userId: artistId, email: 'artist@archvizon.com', role: ROLES.VISUALIZATION_ARTIST });
@@ -44,9 +44,9 @@ describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
 
     jest.spyOn(User, 'findById').mockImplementation((id) => {
       const idStr = id ? id.toString() : '';
-      let role = ROLES.CLIENT;
-      let email = 'client@archvizon.com';
-      let name = 'Client User';
+      let role = ROLES.FIRM_OWNER;
+      let email = 'owner@archvizon.com';
+      let name = 'Firm Owner';
 
       if (idStr === managerId) {
         role = ROLES.PROJECT_MANAGER;
@@ -89,28 +89,28 @@ describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
   });
 
   describe('Deliverable Upload Permissions (POST /api/v1/projects/:projectId/deliverables)', () => {
-    it('Client should be forbidden from uploading deliverables (403)', async () => {
+    it('Firm Owner should be forbidden from uploading deliverables (403)', async () => {
       const fakeProjId = new mongoose.Types.ObjectId();
       const mockProject = {
         _id: fakeProjId,
-        clientId: new mongoose.Types.ObjectId(clientId)
+        ownerId: new mongoose.Types.ObjectId(ownerId)
       };
       jest.spyOn(Project, 'findById').mockResolvedValue(mockProject);
 
       const res = await request(app)
         .post(`/api/v1/projects/${fakeProjId}/deliverables`)
-        .set('Authorization', `Bearer ${clientToken}`)
+        .set('Authorization', `Bearer ${ownerToken}`)
         .attach('file', testFilePath);
 
       expect(res.status).toBe(403);
-      expect(res.body.message).toContain('Clients are not authorized to upload project deliverables');
+      expect(res.body.message).toContain('Only assigned Visualization Artists can upload project deliverables');
     });
 
     it('Unassigned artist should be forbidden from uploading deliverables (403)', async () => {
       const fakeProjId = new mongoose.Types.ObjectId();
       const mockProject = {
         _id: fakeProjId,
-        clientId: new mongoose.Types.ObjectId(clientId)
+        ownerId: new mongoose.Types.ObjectId(ownerId)
       };
       jest.spyOn(Project, 'findById').mockResolvedValue(mockProject);
       jest.spyOn(Assignment, 'exists').mockResolvedValue(false);
@@ -128,7 +128,7 @@ describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
       const fakeProjId = new mongoose.Types.ObjectId();
       const mockProject = {
         _id: fakeProjId,
-        clientId: new mongoose.Types.ObjectId(clientId),
+        ownerId: new mongoose.Types.ObjectId(ownerId),
         projectCode: 'AV-TEST-001',
         status: PROJECT_STATUSES.IN_PROGRESS,
         save: jest.fn().mockResolvedValue(true)
@@ -163,11 +163,11 @@ describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
   });
 
   describe('Deliverable Visibility Scoping (GET /api/v1/projects/:projectId/deliverables)', () => {
-    it('Client should only receive deliverables that are NOT under internal review', async () => {
+    it('Firm Owner should only receive deliverables that are NOT under internal review', async () => {
       const fakeProjId = new mongoose.Types.ObjectId();
       const mockProject = {
         _id: fakeProjId,
-        clientId: new mongoose.Types.ObjectId(clientId)
+        ownerId: new mongoose.Types.ObjectId(ownerId)
       };
       jest.spyOn(Project, 'findById').mockResolvedValue(mockProject);
 
@@ -180,9 +180,9 @@ describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
                   lean: jest.fn().mockResolvedValue([
                     {
                       _id: new mongoose.Types.ObjectId(),
-                      title: 'Client Ready Render',
+                      title: 'Owner Ready Render',
                       version: 1,
-                      reviewStatus: 'READY_FOR_CLIENT'
+                      reviewStatus: 'READY_FOR_OWNER'
                     }
                   ])
                 })
@@ -194,7 +194,7 @@ describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
 
       const res = await request(app)
         .get(`/api/v1/projects/${fakeProjId}/deliverables`)
-        .set('Authorization', `Bearer ${clientToken}`);
+        .set('Authorization', `Bearer ${ownerToken}`);
 
       expect(res.status).toBe(200);
       expect(findSpy).toHaveBeenCalledWith(
@@ -209,7 +209,7 @@ describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
       const fakeProjId = new mongoose.Types.ObjectId();
       const mockProject = {
         _id: fakeProjId,
-        clientId: new mongoose.Types.ObjectId(clientId)
+        ownerId: new mongoose.Types.ObjectId(ownerId)
       };
       jest.spyOn(Project, 'findById').mockResolvedValue(mockProject);
 
@@ -256,7 +256,7 @@ describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
 
       const mockProject = {
         _id: fakeProjId,
-        clientId: new mongoose.Types.ObjectId(clientId),
+        ownerId: new mongoose.Types.ObjectId(ownerId),
         status: PROJECT_STATUSES.IN_PROGRESS,
         save: jest.fn().mockResolvedValue(true)
       };
@@ -276,7 +276,7 @@ describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
         title: 'Master Bedroom CGI',
         version: 2,
         parentDeliverableId: fakeDeliverableId,
-        reviewStatus: 'READY_FOR_CLIENT'
+        reviewStatus: 'READY_FOR_OWNER'
       });
       jest.spyOn(ActivityLog, 'create').mockResolvedValue(true);
       jest.spyOn(notificationService, 'createNotification').mockResolvedValue(true);
@@ -285,7 +285,7 @@ describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
         .post(`/api/v1/deliverables/${fakeDeliverableId}/versions`)
         .set('Authorization', `Bearer ${artistToken}`)
         .field('notes', 'Adjusted daylight lighting per feedback')
-        .field('reviewStatus', 'READY_FOR_CLIENT')
+        .field('reviewStatus', 'READY_FOR_OWNER')
         .attach('file', testFilePath);
 
       expect(res.status).toBe(201);
@@ -295,7 +295,7 @@ describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
   });
 
   describe('Deliverable Status Transitions (PATCH /api/v1/deliverables/:id/status)', () => {
-    it('PM should release deliverable to client (READY_FOR_CLIENT) and notify client', async () => {
+    it('PM should release deliverable to Firm Owner (READY_FOR_OWNER) and notify owner', async () => {
       const fakeDeliverableId = new mongoose.Types.ObjectId();
       const fakeProjId = new mongoose.Types.ObjectId();
       const fakeAssetId = new mongoose.Types.ObjectId();
@@ -307,7 +307,7 @@ describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
         assetId: fakeAssetId,
         projectId: {
           _id: fakeProjId,
-          clientId: new mongoose.Types.ObjectId(clientId),
+          ownerId: new mongoose.Types.ObjectId(ownerId),
           status: PROJECT_STATUSES.INTERNAL_REVIEW,
           save: jest.fn().mockResolvedValue(true)
         },
@@ -326,22 +326,22 @@ describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
       const res = await request(app)
         .patch(`/api/v1/deliverables/${fakeDeliverableId}/status`)
         .set('Authorization', `Bearer ${managerToken}`)
-        .send({ reviewStatus: 'READY_FOR_CLIENT' });
+        .send({ reviewStatus: 'READY_FOR_OWNER' });
 
       expect(res.status).toBe(200);
-      expect(mockDeliverable.reviewStatus).toBe('READY_FOR_CLIENT');
+      expect(mockDeliverable.reviewStatus).toBe('READY_FOR_OWNER');
       expect(mockDeliverable.save).toHaveBeenCalled();
       expect(notifSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'DELIVERABLE_UPLOADED',
-          recipientId: mockDeliverable.projectId.clientId
+          recipientId: mockDeliverable.projectId.ownerId
         })
       );
     });
   });
 
   describe('Secure Download & Preview Authorization', () => {
-    it('Client should be forbidden from downloading internal review drafts (403)', async () => {
+    it('Firm Owner should be forbidden from downloading internal review drafts (403)', async () => {
       const fakeDeliverableId = new mongoose.Types.ObjectId();
       const fakeProjId = new mongoose.Types.ObjectId();
 
@@ -362,25 +362,25 @@ describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
       });
       jest.spyOn(Project, 'findById').mockResolvedValue({
         _id: fakeProjId,
-        clientId: new mongoose.Types.ObjectId(clientId)
+        ownerId: new mongoose.Types.ObjectId(ownerId)
       });
 
       const res = await request(app)
         .get(`/api/v1/deliverables/${fakeDeliverableId}/download`)
-        .set('Authorization', `Bearer ${clientToken}`);
+        .set('Authorization', `Bearer ${ownerToken}`);
 
       expect(res.status).toBe(403);
       expect(res.body.message).toContain('Deliverable file is currently in internal quality review');
     });
 
-    it('Other client should receive 403 Forbidden attempting to access deliverables of another project', async () => {
+    it('Other Firm Owner should receive 403 Forbidden attempting to access deliverables of another project', async () => {
       const fakeDeliverableId = new mongoose.Types.ObjectId();
       const fakeProjId = new mongoose.Types.ObjectId();
 
       const mockDeliverable = {
         _id: fakeDeliverableId,
         projectId: fakeProjId,
-        reviewStatus: 'READY_FOR_CLIENT',
+        reviewStatus: 'READY_FOR_OWNER',
         assetId: {
           storageKey: 'projects/test.jpg',
           mimeType: 'image/jpeg',
@@ -394,13 +394,13 @@ describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
       });
       jest.spyOn(Project, 'findById').mockResolvedValue({
         _id: fakeProjId,
-        clientId: new mongoose.Types.ObjectId(clientId) // belongs to Client A
+        ownerId: new mongoose.Types.ObjectId(ownerId) // belongs to Firm Owner A
       });
 
-      // Other client attempts to access
+      // Other Firm Owner attempts to access
       const res = await request(app)
         .get(`/api/v1/deliverables/${fakeDeliverableId}/download`)
-        .set('Authorization', `Bearer ${otherClientToken}`);
+        .set('Authorization', `Bearer ${otherOwnerToken}`);
 
       expect(res.status).toBe(403);
       expect(res.body.message).toContain('Access denied');

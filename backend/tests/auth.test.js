@@ -29,7 +29,7 @@ describe('Archvizon Phase 1 — Foundation Tests', () => {
 
   describe('JWT Token Utilities', () => {
     it('should sign and verify valid JWT token', () => {
-      const payload = { userId: '507f1f77bcf86cd799439011', email: 'test@archvizon.com', role: ROLES.CLIENT, accountType: 'FIRM' };
+      const payload = { userId: '507f1f77bcf86cd799439011', email: 'test@archvizon.com', role: ROLES.FIRM_OWNER, accountType: 'FIRM' };
       const token = signToken(payload, '1h');
       expect(token).toBeDefined();
 
@@ -37,7 +37,7 @@ describe('Archvizon Phase 1 — Foundation Tests', () => {
       expect(decoded).not.toBeNull();
       expect(decoded.userId).toBe(payload.userId);
       expect(decoded.email).toBe(payload.email);
-      expect(decoded.role).toBe(ROLES.CLIENT);
+      expect(decoded.role).toBe(ROLES.FIRM_OWNER);
       expect(decoded.accountType).toBe('FIRM');
     });
 
@@ -60,7 +60,7 @@ describe('Archvizon Phase 1 — Foundation Tests', () => {
     });
 
     it('should return 403 Forbidden when user role is not authorized', () => {
-      const req = { user: { role: ROLES.CLIENT } };
+      const req = { user: { role: ROLES.FIRM_OWNER } };
       const jsonMock = jest.fn();
       const res = {
         status: jest.fn().mockReturnValue({ json: jsonMock })
@@ -75,7 +75,7 @@ describe('Archvizon Phase 1 — Foundation Tests', () => {
       expect(jsonMock).toHaveBeenCalledWith(
         expect.objectContaining({
           success: false,
-          message: expect.stringContaining("Role 'CLIENT' is not authorized")
+          message: expect.stringContaining("Role 'FIRM_OWNER' is not authorized")
         })
       );
     });
@@ -102,8 +102,8 @@ describe('Archvizon Phase 1 — Foundation Tests', () => {
       expect(isValidTransition(PROJECT_STATUSES.SUBMITTED, PROJECT_STATUSES.UNDER_REVIEW)).toBe(true);
       expect(isValidTransition(PROJECT_STATUSES.UNDER_REVIEW, PROJECT_STATUSES.ASSIGNED)).toBe(true);
       expect(isValidTransition(PROJECT_STATUSES.ASSIGNED, PROJECT_STATUSES.IN_PROGRESS)).toBe(true);
-      expect(isValidTransition(PROJECT_STATUSES.IN_PROGRESS, PROJECT_STATUSES.CLIENT_REVIEW)).toBe(true);
-      expect(isValidTransition(PROJECT_STATUSES.CLIENT_REVIEW, PROJECT_STATUSES.APPROVED)).toBe(true);
+      expect(isValidTransition(PROJECT_STATUSES.IN_PROGRESS, PROJECT_STATUSES.OWNER_REVIEW)).toBe(true);
+      expect(isValidTransition(PROJECT_STATUSES.OWNER_REVIEW, PROJECT_STATUSES.APPROVED)).toBe(true);
       expect(isValidTransition(PROJECT_STATUSES.APPROVED, PROJECT_STATUSES.COMPLETED)).toBe(true);
     });
 
@@ -127,34 +127,24 @@ describe('Archvizon Phase 1 — Foundation Tests', () => {
         name: 'John Doe',
         email: 'john@example.com',
         passwordHash: '$2a$10$hashedstringhere',
-        role: ROLES.CLIENT,
-        accountType: 'CLIENT'
+        role: ROLES.FIRM_OWNER,
+        accountType: 'FIRM',
+        organization: 'Apex Studio'
       });
 
       const json = userDoc.toJSON();
       expect(json.passwordHash).toBeUndefined();
       expect(json.name).toBe('John Doe');
       expect(json.email).toBe('john@example.com');
-      expect(json.role).toBe(ROLES.CLIENT);
-      expect(json.accountType).toBe('CLIENT');
-
-      const firmDoc = new User({
-        name: 'Jane Architect',
-        email: 'jane@apexstudio.com',
-        passwordHash: '$2a$10$hashedstringhere',
-        role: ROLES.CLIENT,
-        accountType: 'FIRM',
-        organization: 'Apex Studio'
-      });
-      const firmJson = firmDoc.toJSON();
-      expect(firmJson.accountType).toBe('FIRM');
-      expect(firmJson.organization).toBe('Apex Studio');
+      expect(json.role).toBe(ROLES.FIRM_OWNER);
+      expect(json.accountType).toBe('FIRM');
+      expect(json.organization).toBe('Apex Studio');
     });
 
     it('Project model should auto-generate projectCode prefix AV-', async () => {
       const projectDoc = new Project({
         name: 'Skyline Tower',
-        clientId: '507f1f77bcf86cd799439011'
+        ownerId: '507f1f77bcf86cd799439011'
       });
 
       // trigger pre-save hook
@@ -165,19 +155,17 @@ describe('Archvizon Phase 1 — Foundation Tests', () => {
   });
 
   describe('Auth Validation Middleware', () => {
-    it('POST /api/v1/auth/register should fail validation if required fields are missing', async () => {
+    it('POST /api/v1/auth/register standalone endpoint should be removed (404)', async () => {
       const res = await request(app)
         .post('/api/v1/auth/register')
         .send({
-          email: 'not-an-email',
-          password: 'short'
+          name: 'Test User',
+          email: 'test@example.com',
+          password: 'Password123!'
         });
 
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(404);
       expect(res.body.success).toBe(false);
-      expect(res.body.message).toBe('Validation failed');
-      expect(Array.isArray(res.body.errors)).toBe(true);
-      expect(res.body.errors.length).toBeGreaterThanOrEqual(2);
     });
 
     it('POST /api/v1/auth/login should fail validation if email is missing', async () => {
@@ -223,6 +211,51 @@ describe('Archvizon Phase 1 — Foundation Tests', () => {
       expect(res.status).toBe(400);
       expect(res.body.success).toBe(false);
       expect(res.body.errors.some((e) => e.field === 'organizationType')).toBe(true);
+    });
+
+    it('POST /api/v1/auth/register-firm should forward accountRole PROJECT_MANAGER to authService', async () => {
+      const spy = jest.spyOn(authService, 'registerFirm').mockResolvedValue({
+        user: { email: 'pm@studio.com', role: ROLES.PROJECT_MANAGER },
+        organization: { name: 'Studio X' },
+        workspace: { name: 'Studio X' },
+        token: 'mock-jwt'
+      });
+
+      const res = await request(app)
+        .post('/api/v1/auth/register-firm')
+        .send({
+          firmName: 'Studio X',
+          name: 'Studio Lead',
+          email: 'pm@studio.com',
+          password: 'Password123!',
+          organizationType: 'OTHER',
+          accountRole: ROLES.PROJECT_MANAGER
+        });
+
+      expect(res.status).toBe(201);
+      expect(spy).toHaveBeenCalledWith(expect.objectContaining({ accountRole: ROLES.PROJECT_MANAGER }));
+      spy.mockRestore();
+    });
+
+    it('authService.forgotPassword should not expose resetToken in production mode', async () => {
+      const config = require('../src/config/env');
+      const prevEnv = config.env;
+      config.env = 'production';
+      const mockUser = {
+        email: 'owner@xyzviz.com',
+        name: 'Owner',
+        save: jest.fn().mockResolvedValue(true)
+      };
+      const findSpy = jest.spyOn(User, 'findOne').mockResolvedValue(mockUser);
+
+      try {
+        const result = await authService.forgotPassword('OWNER@XYZVIZ.COM');
+        expect(findSpy).toHaveBeenCalledWith({ email: 'owner@xyzviz.com' });
+        expect(result.resetToken).toBeUndefined();
+      } finally {
+        config.env = prevEnv;
+        findSpy.mockRestore();
+      }
     });
   });
 });

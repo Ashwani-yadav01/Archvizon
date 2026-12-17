@@ -65,5 +65,10 @@ module.exports = {
     windowMs: 15 * 60 * 1000, // 15 minutes
     max: 60, // 60 attempts per 15 min per IP
     message: 'Too many authentication attempts. Please try again after 15 minutes.'
+  }),
+  reviewLimiter: createRateLimiter({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 200, // 200 portal/asset requests per 15 min per IP
+    message: 'Too many review portal requests. Please try again shortly.'
   })
 };

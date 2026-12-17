@@ -51,18 +51,6 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  const register = useCallback(async (formData) => {
-    setIsLoading(true);
-    try {
-      const data = await authService.register(formData);
-      setUser(data.user);
-      setTokenState(data.token);
-      return data.user;
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
   const registerFirm = useCallback(async (formData) => {
     setIsLoading(true);
     try {
@@ -88,12 +76,11 @@ export function AuthProvider({ children }) {
         user,
         token,
         role: user?.role || null,
-        accountType: user?.accountType || (user?.organizationId ? 'FIRM' : 'CLIENT'),
-        isFirm: user?.accountType === 'FIRM' || !!user?.organizationId,
+        accountType: 'FIRM',
+        isFirm: true,
         isAuthenticated: !!user,
         isLoading,
         login,
-        register,
         registerFirm,
         logout
       }}

@@ -11,7 +11,6 @@ import {
   Cylinder,
   Square,
   Triangle,
-  Plus,
   Trash2,
   Copy,
   Layers,

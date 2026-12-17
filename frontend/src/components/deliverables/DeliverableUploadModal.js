@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
-import { UploadCloud, X, AlertCircle, CheckCircle2, FileImage, Layers } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { UploadCloud, X, AlertCircle, FileImage } from 'lucide-react';
 import deliverableService from '../../services/deliverableService';
 
 export default function DeliverableUploadModal({
@@ -22,11 +22,29 @@ export default function DeliverableUploadModal({
   const [cameraViewsStr, setCameraViewsStr] = useState(
     Array.isArray(targetDeliverable?.metadata?.cameraViews) ? targetDeliverable.metadata.cameraViews.join(', ') : ''
   );
-  const [reviewStatus, setReviewStatus] = useState('READY_FOR_CLIENT');
+  const [reviewStatus, setReviewStatus] = useState('PENDING_INTERNAL_REVIEW');
   const [isFinal, setIsFinal] = useState(false);
   const [file, setFile] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setTitle(targetDeliverable?.title || '');
+    setDeliverableType(targetDeliverable?.deliverableType || 'IMAGE_RENDER');
+    setServiceRequestId(targetDeliverable?.serviceRequestId?._id || '');
+    setNotes('');
+    setHostedTourUrl(targetDeliverable?.hostedTourUrl || '');
+    setCameraViewsStr(
+      Array.isArray(targetDeliverable?.metadata?.cameraViews)
+        ? targetDeliverable.metadata.cameraViews.join(', ')
+        : ''
+    );
+    setReviewStatus('PENDING_INTERNAL_REVIEW');
+    setIsFinal(false);
+    setFile(null);
+    setError('');
+  }, [isOpen, targetDeliverable]);
 
   if (!isOpen) return null;
 
@@ -240,15 +258,15 @@ export default function DeliverableUploadModal({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setReviewStatus('READY_FOR_CLIENT')}
+                onClick={() => setReviewStatus('READY_FOR_OWNER')}
                 className={`py-2 px-3 text-xs rounded-xl border text-left font-medium transition ${
-                  reviewStatus === 'READY_FOR_CLIENT'
+                  reviewStatus === 'READY_FOR_OWNER'
                     ? 'bg-sky-600/20 border-sky-500 text-sky-300'
                     : 'bg-slate-800/40 border-slate-700 text-slate-400 hover:text-white'
                 }`}
               >
-                <span className="block font-semibold">Ready for Client</span>
-                <span className="text-[10px] text-slate-400 block mt-0.5">Visible to client for review</span>
+                <span className="block font-semibold">Ready for Owner</span>
+                <span className="text-[10px] text-slate-400 block mt-0.5">Visible to Firm Owner for review</span>
               </button>
               <button
                 type="button"
@@ -259,8 +277,8 @@ export default function DeliverableUploadModal({
                     : 'bg-slate-800/40 border-slate-700 text-slate-400 hover:text-white'
                 }`}
               >
-                <span className="block font-semibold">Internal Review</span>
-                <span className="text-[10px] text-slate-400 block mt-0.5">Draft visible only to staff</span>
+                <span className="block font-semibold">Internal PM Review</span>
+                <span className="text-[10px] text-slate-400 block mt-0.5">Draft reviewed by Project Manager first</span>
               </button>
             </div>
           </div>

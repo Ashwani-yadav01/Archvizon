@@ -8,6 +8,12 @@ const assetSchema = new mongoose.Schema(
       required: [true, 'Project ID is required'],
       index: true
     },
+    workspaceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Workspace',
+      default: null,
+      index: true
+    },
     serviceRequestId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'ServiceRequest'
@@ -44,8 +50,8 @@ const assetSchema = new mongoose.Schema(
     },
     visibility: {
       type: String,
-      enum: ['INTERNAL', 'CLIENT_VISIBLE', 'PUBLIC'],
-      default: 'CLIENT_VISIBLE'
+      enum: ['INTERNAL', 'OWNER_VISIBLE', 'PUBLIC'],
+      default: 'OWNER_VISIBLE'
     }
   },
   {

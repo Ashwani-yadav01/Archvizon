@@ -14,15 +14,85 @@ const revisionRequestSchema = new mongoose.Schema(
       required: [true, 'Project ID is required'],
       index: true
     },
+    workspaceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Workspace',
+      default: null,
+      index: true
+    },
     requestedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
-      required: true
+      default: null
+    },
+    requestedByName: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    requestedByEmail: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    attachmentAssetId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Asset',
+      default: null
+    },
+    attachmentName: {
+      type: String,
+      trim: true,
+      default: ''
     },
     description: {
       type: String,
       required: [true, 'Revision description is required'],
       trim: true
+    },
+    pin: {
+      x: { type: Number, min: 0, max: 100, default: null },
+      y: { type: Number, min: 0, max: 100, default: null },
+      locationLabel: { type: String, trim: true, default: '' }
+    },
+    pinNumber: {
+      type: Number,
+      default: null
+    },
+    assessment: {
+      type: String,
+      enum: ['PENDING', 'INCLUDED', 'ADDITIONAL_WORK', 'STUDIO_CORRECTION'],
+      default: 'PENDING',
+      index: true
+    },
+    additionalCost: {
+      type: Number,
+      min: 0,
+      default: 0
+    },
+    deadlineImpactDays: {
+      type: Number,
+      min: 0,
+      default: 0
+    },
+    assessedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null
+    },
+    assessedAt: {
+      type: Date,
+      default: null
+    },
+    assessmentReason: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    changeOrderId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'ChangeOrder',
+      default: null
     },
     status: {
       type: String,

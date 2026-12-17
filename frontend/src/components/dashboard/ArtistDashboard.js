@@ -112,7 +112,7 @@ export default function ArtistDashboard({ user }) {
               <AlertCircle className="w-5 h-5" />
             </div>
           </div>
-          <p className="text-[11px] text-slate-500 mt-3">Client modification requests to fulfill</p>
+          <p className="text-[11px] text-slate-500 mt-3">Revision modification requests to fulfill</p>
         </div>
 
         <div className="arch-card p-5">
@@ -154,7 +154,7 @@ export default function ArtistDashboard({ user }) {
               </div>
               <h3 className="text-base font-semibold text-white">No active tasks assigned</h3>
               <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-                When a project manager assigns a CGI rendering, staging, or walkthrough brief to you, it will appear here with downloadable source files and requirements.
+                When a Project Manager or Firm Owner assigns a CGI rendering, virtual staging, or walkthrough task to you, it will appear here with downloadable source files and requirements.
               </p>
             </div>
           </div>
@@ -214,7 +214,7 @@ export default function ArtistDashboard({ user }) {
                   </div>
 
                   <span className="text-[11px] font-mono text-slate-500">
-                    Client: {project.clientId?.name || 'Client'}
+                    Firm Owner: {project.ownerId?.name || 'Firm Owner'}
                   </span>
                 </div>
               </div>

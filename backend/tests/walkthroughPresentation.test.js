@@ -19,7 +19,7 @@ jest.mock('../src/services/notificationService', () => ({
 }));
 
 describe('Phase 6 — Walkthrough Presentation & Deliverable Enhancements', () => {
-  const mockClientId = new mongoose.Types.ObjectId();
+  const mockOwnerId = new mongoose.Types.ObjectId();
   const mockArtistId = new mongoose.Types.ObjectId();
   const mockProjectId = new mongoose.Types.ObjectId();
   const mockAssetId = new mongoose.Types.ObjectId();
@@ -30,12 +30,12 @@ describe('Phase 6 — Walkthrough Presentation & Deliverable Enhancements', () =
     _id: mockProjectId,
     name: 'Metropolitan Luxury Walkthrough Tower',
     projectCode: 'ARC-WALK-001',
-    clientId: mockClientId,
+    ownerId: mockOwnerId,
     status: 'IN_PROGRESS',
     save: jest.fn().mockResolvedValue(true)
   };
 
-  const clientUser = { _id: mockClientId, role: ROLES.CLIENT, name: 'Client Alice' };
+  const ownerUser = { _id: mockOwnerId, role: ROLES.FIRM_OWNER, name: 'Firm Owner Alice' };
   const artistUser = { _id: mockArtistId, role: ROLES.VISUALIZATION_ARTIST, name: 'Artist Bob' };
 
   beforeEach(() => {
@@ -63,7 +63,7 @@ describe('Phase 6 — Walkthrough Presentation & Deliverable Enhancements', () =
           frameRate: 60,
           cameraViews: ['Grand Foyer', 'Panoramic Balcony', 'Master Suite']
         }),
-        reviewStatus: 'READY_FOR_CLIENT'
+        reviewStatus: 'READY_FOR_OWNER'
       };
 
       Asset.prototype.save = jest.fn().mockResolvedValue({ _id: mockAssetId });
@@ -78,7 +78,7 @@ describe('Phase 6 — Walkthrough Presentation & Deliverable Enhancements', () =
           resolution: '4K Ultra HD',
           cameraViews: ['Grand Foyer', 'Panoramic Balcony', 'Master Suite']
         },
-        reviewStatus: 'READY_FOR_CLIENT'
+        reviewStatus: 'READY_FOR_OWNER'
       });
 
       const result = await deliverableService.uploadDeliverable(artistUser, mockProjectId, mockFile, metadata);
@@ -100,7 +100,7 @@ describe('Phase 6 — Walkthrough Presentation & Deliverable Enhancements', () =
       const metadata = {
         deliverableType: 'PANORAMA_360',
         title: 'Living Room 360 Degree Equirectangular Panorama',
-        reviewStatus: 'READY_FOR_CLIENT'
+        reviewStatus: 'READY_FOR_OWNER'
       };
 
       Asset.prototype.save = jest.fn().mockResolvedValue({ _id: mockAssetId });
@@ -109,7 +109,7 @@ describe('Phase 6 — Walkthrough Presentation & Deliverable Enhancements', () =
         _id: mockDeliverableId,
         title: metadata.title,
         deliverableType: 'PANORAMA_360',
-        reviewStatus: 'READY_FOR_CLIENT'
+        reviewStatus: 'READY_FOR_OWNER'
       });
 
       const result = await deliverableService.uploadDeliverable(artistUser, mockProjectId, mockFile, metadata);
@@ -132,7 +132,7 @@ describe('Phase 6 — Walkthrough Presentation & Deliverable Enhancements', () =
         title: 'Master Bedroom Scandinavian Virtual Staging',
         originalAssetId: mockOriginalAssetId.toString(),
         notes: 'Furnished with Nordic oak bed frame, linen textiles and warm pendant lights',
-        reviewStatus: 'READY_FOR_CLIENT'
+        reviewStatus: 'READY_FOR_OWNER'
       };
 
       Asset.prototype.save = jest.fn().mockResolvedValue({ _id: mockAssetId });
@@ -142,7 +142,7 @@ describe('Phase 6 — Walkthrough Presentation & Deliverable Enhancements', () =
         title: metadata.title,
         deliverableType: 'STAGED_IMAGE',
         originalAssetId: mockOriginalAssetId,
-        reviewStatus: 'READY_FOR_CLIENT'
+        reviewStatus: 'READY_FOR_OWNER'
       });
 
       const result = await deliverableService.uploadDeliverable(artistUser, mockProjectId, mockFile, metadata);
@@ -153,13 +153,13 @@ describe('Phase 6 — Walkthrough Presentation & Deliverable Enhancements', () =
   });
 
   describe('Deliverable Query & Permission Boundaries', () => {
-    it('should populate originalAssetId when client views deliverable', async () => {
+    it('should populate originalAssetId when firm owner views deliverable', async () => {
       const mockDeliverableDoc = {
         _id: mockDeliverableId,
         projectId: mockProjectId,
         title: 'Master Bedroom Staging',
         deliverableType: 'STAGED_IMAGE',
-        reviewStatus: 'READY_FOR_CLIENT',
+        reviewStatus: 'READY_FOR_OWNER',
         originalAssetId: {
           _id: mockOriginalAssetId,
           originalName: 'raw-room-photo.jpg'
@@ -177,12 +177,12 @@ describe('Phase 6 — Walkthrough Presentation & Deliverable Enhancements', () =
         lean: jest.fn().mockResolvedValue([mockDeliverableDoc])
       });
 
-      const res = await deliverableService.getDeliverableById(clientUser, mockDeliverableId);
+      const res = await deliverableService.getDeliverableById(ownerUser, mockDeliverableId);
       expect(res.deliverable).toBeDefined();
       expect(res.deliverable.originalAssetId.originalName).toBe('raw-room-photo.jpg');
     });
 
-    it('should block clients from viewing deliverables under PENDING_INTERNAL_REVIEW', async () => {
+    it('should block firm owners from viewing deliverables under PENDING_INTERNAL_REVIEW', async () => {
       const draftDoc = {
         _id: mockDeliverableId,
         projectId: mockProjectId,
@@ -197,7 +197,7 @@ describe('Phase 6 — Walkthrough Presentation & Deliverable Enhancements', () =
       });
 
       await expect(
-        deliverableService.getDeliverableById(clientUser, mockDeliverableId)
+        deliverableService.getDeliverableById(ownerUser, mockDeliverableId)
       ).rejects.toThrow('This deliverable is currently undergoing internal quality review');
     });
   });

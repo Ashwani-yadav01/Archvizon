@@ -10,6 +10,9 @@ const { sendError } = require('./utils/response');
 
 const app = express();
 
+// Trust first reverse-proxy hop (Render, Railway, Cloudflare, Nginx) for accurate req.ip & rate limiting
+app.set('trust proxy', 1);
+
 // Security headers
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 
@@ -44,8 +47,9 @@ if (config.env !== 'test') {
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Static file serving for uploads, staged previews, and renders
-app.use('/uploads', express.static(config.uploadDir));
+// Static file serving only for non-private staging & render previews (keep /uploads/projects private behind authenticated routes)
+app.use('/uploads/renders', express.static(path.join(config.uploadDir, 'renders')));
+app.use('/uploads/staging', express.static(path.join(config.uploadDir, 'staging')));
 
 // Versioned API routes
 app.use('/api/v1', routes);

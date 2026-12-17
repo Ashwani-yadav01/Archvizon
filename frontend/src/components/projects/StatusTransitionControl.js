@@ -94,7 +94,7 @@ export default function StatusTransitionControl({ project, onStatusChanged }) {
           {status === 'AWAITING_INFORMATION' && (
             <span className="text-xs text-amber-400 font-medium flex items-center gap-1.5">
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              Awaiting Client Response
+              Awaiting Firm Owner Response
             </span>
           )}
 
@@ -112,7 +112,7 @@ export default function StatusTransitionControl({ project, onStatusChanged }) {
           {status === 'IN_PROGRESS' && (
             <>
               <button
-                onClick={() => handleTransition('INTERNAL_REVIEW', 'Initial render drafts ready for team quality check')}
+                onClick={() => handleTransition('INTERNAL_REVIEW', 'Initial render drafts ready for PM quality check')}
                 disabled={loading}
                 className="px-3 py-1.5 text-xs font-medium rounded-xl bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 transition flex items-center gap-1.5"
               >
@@ -120,12 +120,12 @@ export default function StatusTransitionControl({ project, onStatusChanged }) {
                 Internal Review
               </button>
               <button
-                onClick={() => handleTransition('CLIENT_REVIEW', 'Previews submitted to client for feedback')}
+                onClick={() => handleTransition('OWNER_REVIEW', 'Previews reported to firm owner for review')}
                 disabled={loading}
                 className="arch-btn-primary text-xs py-1.5 px-3 flex items-center gap-1.5"
               >
                 <ArrowRight className="w-3.5 h-3.5" />
-                Send for Client Review
+                Report to Firm Owner
               </button>
             </>
           )}
@@ -133,26 +133,26 @@ export default function StatusTransitionControl({ project, onStatusChanged }) {
           {status === 'INTERNAL_REVIEW' && (
             <>
               <button
-                onClick={() => handleTransition('IN_PROGRESS', 'Revisions required by production manager')}
+                onClick={() => handleTransition('IN_PROGRESS', 'Revisions required by project manager')}
                 disabled={loading}
                 className="arch-btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5"
               >
                 Return to Production
               </button>
               <button
-                onClick={() => handleTransition('CLIENT_REVIEW', 'Output approved internally; submitted to client')}
+                onClick={() => handleTransition('OWNER_REVIEW', 'Output approved internally; reported to firm owner')}
                 disabled={loading}
                 className="arch-btn-primary text-xs py-1.5 px-3 flex items-center gap-1.5"
               >
                 <Check className="w-3.5 h-3.5" />
-                Submit to Client
+                Submit to Firm Owner
               </button>
             </>
           )}
 
-          {status === 'CLIENT_REVIEW' && (
+          {status === 'OWNER_REVIEW' && (
             <span className="text-xs text-cyan-400 font-medium">
-              Deliverables with Client for Review
+              Deliverables with Firm Owner for Review
             </span>
           )}
 

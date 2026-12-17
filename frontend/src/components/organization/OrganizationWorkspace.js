@@ -4,25 +4,17 @@ import React, { useState, useEffect } from 'react';
 import {
   Building2,
   Users,
-  Plus,
   Mail,
   Trash2,
-  Shield,
   CheckCircle2,
   AlertCircle,
-  Briefcase,
-  Layers,
-  Sparkles,
   Phone,
   UserPlus,
   X,
   Copy,
   KeyRound,
   Eye,
-  EyeOff,
-  Palette,
-  FolderKanban,
-  UserCheck
+  EyeOff
 } from 'lucide-react';
 import organizationService from '../../services/organizationService';
 
@@ -412,7 +404,7 @@ export default function OrganizationWorkspace({ currentUser }) {
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
             <Users className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
             <p className="leading-relaxed text-[11px]">
-              <strong>Multi-User Firm Collaboration:</strong> Project Managers can triage incoming briefs and assign tasks; Visualization Artists can open 3D scenes, perform staging, and upload deliverables; and clients can review deliverables.
+              <strong>Firm Hierarchy:</strong> Firm Owners create projects and assign <strong>Project Managers</strong> and <strong>Visualization Artists</strong>. Project Managers coordinate multiple Artists and report deliverables to the Firm Owner; Artists create 3D scenes, staging, renders, and walkthroughs.
             </p>
           </div>
 
@@ -457,7 +449,6 @@ export default function OrganizationWorkspace({ currentUser }) {
                         >
                           <option value="VISUALIZATION_ARTIST">Visualization Artist</option>
                           <option value="PROJECT_MANAGER">Project Manager</option>
-                          <option value="CLIENT">Client / Member</option>
                         </select>
                       ) : (
                         <span className="text-[10px] font-mono px-2.5 py-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-semibold">
@@ -534,9 +525,8 @@ export default function OrganizationWorkspace({ currentUser }) {
                     onChange={(e) => setProvisionData({ ...provisionData, role: e.target.value })}
                     className="arch-input text-xs"
                   >
-                    <option value="VISUALIZATION_ARTIST">Visualization Artist (3D & Renders)</option>
-                    <option value="PROJECT_MANAGER">Project Manager (Triage & Assignments)</option>
-                    <option value="CLIENT">Client / Firm Member (Brief Reviewer)</option>
+                    <option value="VISUALIZATION_ARTIST">Visualization Artist (3D, Staging &amp; Renders)</option>
+                    <option value="PROJECT_MANAGER">Project Manager (Assigns Tasks &amp; Reports)</option>
                   </select>
                 </div>
               </div>

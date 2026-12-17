@@ -1,4 +1,5 @@
 import api from './api';
+import { downloadFileFromUrl } from '../utils/assetUrl';
 
 export const deliverableService = {
   async getProjectDeliverables(projectId, params = {}) {
@@ -46,30 +47,7 @@ export const deliverableService = {
   async downloadDeliverableFile(deliverableId, defaultFilename = 'deliverable') {
     const downloadUrl = this.getDeliverableDownloadUrl(deliverableId);
     const token = typeof window !== 'undefined' ? localStorage.getItem('archvizon_token') : null;
-
-    const res = await fetch(downloadUrl, {
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      }
-    });
-
-    if (!res.ok) {
-      const errorJson = await res.json().catch(() => null);
-      throw new Error(errorJson?.message || 'Failed to download deliverable');
-    }
-
-    const header = res.headers.get('content-disposition');
-    const filename = header?.split('filename=')[1]?.replace(/"/g, '') || defaultFilename;
-
-    const blob = await res.blob();
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.URL.revokeObjectURL(url);
+    await downloadFileFromUrl(downloadUrl, { defaultFilename, token });
   }
 };
 

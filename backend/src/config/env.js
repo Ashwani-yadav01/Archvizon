@@ -12,11 +12,26 @@ const config = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   clientUrl: process.env.CLIENT_URL || 'http://localhost:3000',
   uploadDir: process.env.UPLOAD_DIR || path.resolve(__dirname, '../../uploads'),
-  maxUploadSizeMb: parseInt(process.env.MAX_UPLOAD_SIZE_MB || '50', 10)
+  maxUploadSizeMb: parseInt(process.env.MAX_UPLOAD_SIZE_MB || '50', 10),
+  storageProvider: process.env.STORAGE_PROVIDER || 'local',
+  s3: {
+    bucket: process.env.S3_BUCKET || '',
+    region: process.env.S3_REGION || 'auto',
+    endpoint: process.env.S3_ENDPOINT || '',
+    accessKeyId: process.env.S3_ACCESS_KEY_ID || '',
+    secretAccessKey: process.env.S3_SECRET_ACCESS_KEY || ''
+  },
+  email: {
+    host: process.env.SMTP_HOST || '',
+    port: parseInt(process.env.SMTP_PORT || '587', 10),
+    user: process.env.SMTP_USER || '',
+    pass: process.env.SMTP_PASS || '',
+    from: process.env.EMAIL_FROM || 'noreply@archvizon.com'
+  }
 };
 
 if (config.env === 'production' && (!process.env.JWT_SECRET || process.env.JWT_SECRET.includes('super_secret'))) {
-  console.warn('WARNING: Running in production without a secure JWT_SECRET environment variable!');
+  throw new Error('FATAL: JWT_SECRET environment variable must be set to a secure value in production.');
 }
 
 module.exports = config;

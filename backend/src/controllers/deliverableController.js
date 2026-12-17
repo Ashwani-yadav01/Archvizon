@@ -1,6 +1,6 @@
-const fs = require('fs');
 const deliverableService = require('../services/deliverableService');
 const { sendSuccess } = require('../utils/response');
+const { streamFileResponse } = require('../utils/streamResponse');
 
 class DeliverableController {
   async getProjectDeliverables(req, res, next) {
@@ -74,15 +74,16 @@ class DeliverableController {
         false
       );
 
-      res.setHeader('Content-Type', fileDetails.mimeType);
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename="${encodeURIComponent(fileDetails.originalName)}"`
-      );
-      res.setHeader('Content-Length', fileDetails.size);
-
-      const stream = fs.createReadStream(fileDetails.filePath);
-      stream.pipe(res);
+      return streamFileResponse({
+        res,
+        next,
+        filePath: fileDetails.filePath,
+        stream: fileDetails.stream,
+        mimeType: fileDetails.mimeType,
+        disposition: 'attachment',
+        originalName: fileDetails.originalName,
+        size: fileDetails.size
+      });
     } catch (error) {
       next(error);
     }
@@ -96,16 +97,17 @@ class DeliverableController {
         true
       );
 
-      res.setHeader('Content-Type', fileDetails.mimeType);
-      res.setHeader(
-        'Content-Disposition',
-        `inline; filename="${encodeURIComponent(fileDetails.originalName)}"`
-      );
-      res.setHeader('Content-Length', fileDetails.size);
-      res.setHeader('Cache-Control', 'private, max-age=3600');
-
-      const stream = fs.createReadStream(fileDetails.filePath);
-      stream.pipe(res);
+      return streamFileResponse({
+        res,
+        next,
+        filePath: fileDetails.filePath,
+        stream: fileDetails.stream,
+        mimeType: fileDetails.mimeType,
+        disposition: 'inline',
+        originalName: fileDetails.originalName,
+        size: fileDetails.size,
+        cacheControl: 'private, max-age=3600'
+      });
     } catch (error) {
       next(error);
     }

@@ -4,6 +4,7 @@ const User = require('../models/User');
 const Project = require('../models/Project');
 const { ROLES } = require('../constants/roles');
 const notificationService = require('./notificationService');
+const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
 
 class OrganizationService {
   /**
@@ -35,6 +36,7 @@ class OrganizationService {
       phone: phone || '',
       address: address || {},
       ownerId: userId,
+      workspaceId: user.workspaceId || null,
       memberIds: [userId],
       settings: settings || {}
     });
@@ -79,7 +81,7 @@ class OrganizationService {
 
     // Count organization active projects
     const projectCount = await Project.countDocuments({
-      $or: [{ organizationId: organization._id }, { clientId: { $in: organization.memberIds } }]
+      $or: [{ organizationId: organization._id }, { ownerId: { $in: organization.memberIds } }]
     });
 
     return {
@@ -104,6 +106,8 @@ class OrganizationService {
       error.statusCode = 404;
       throw error;
     }
+
+    assertWorkspaceAccess(user, organization, 'organization');
 
     const userId = (user._id || user.id).toString();
     const isOwner = organization.ownerId.toString() === userId;
@@ -153,6 +157,8 @@ class OrganizationService {
       throw error;
     }
 
+    assertWorkspaceAccess(user, organization, 'organization');
+
     const userId = (user._id || user.id).toString();
     const isOwner = organization.ownerId.toString() === userId;
     const isAdmin = user.role === ROLES.ADMIN;
@@ -170,6 +176,13 @@ class OrganizationService {
       throw error;
     }
 
+    const orgWorkspaceId = organization.workspaceId || user.workspaceId || null;
+    if (targetUser.workspaceId && orgWorkspaceId && targetUser.workspaceId.toString() !== orgWorkspaceId.toString()) {
+      const error = new Error('Access denied: User belongs to another studio workspace');
+      error.statusCode = 403;
+      throw error;
+    }
+
     const targetUserIdStr = targetUser._id.toString();
     const alreadyMember = organization.memberIds.some((m) => m.toString() === targetUserIdStr);
     if (alreadyMember) {
@@ -184,6 +197,9 @@ class OrganizationService {
     targetUser.organizationId = organization._id;
     targetUser.organization = organization.name;
     targetUser.accountType = 'FIRM';
+    if (orgWorkspaceId) {
+      targetUser.workspaceId = orgWorkspaceId;
+    }
     await targetUser.save();
 
     // Send in-app notification to the newly added member
@@ -218,6 +234,8 @@ class OrganizationService {
       throw error;
     }
 
+    assertWorkspaceAccess(user, organization, 'organization');
+
     const userId = (user._id || user.id).toString();
     const targetUserIdStr = memberUserId.toString();
     const isOwner = organization.ownerId.toString() === userId;
@@ -251,7 +269,7 @@ class OrganizationService {
 
   /**
    * Provision a team member with direct credentials and an assigned role
-   * (Option 1: Direct Provisioning for VISUALIZATION_ARTIST, PROJECT_MANAGER, CLIENT)
+   * (Direct Provisioning for VISUALIZATION_ARTIST and PROJECT_MANAGER)
    */
   async provisionMember(user, orgId, { name, email, password, role }) {
     if (!mongoose.Types.ObjectId.isValid(orgId)) {
@@ -278,8 +296,13 @@ class OrganizationService {
       throw error;
     }
 
-    const allowedRoles = [ROLES.VISUALIZATION_ARTIST, ROLES.PROJECT_MANAGER, ROLES.CLIENT];
-    const assignedRole = role && allowedRoles.includes(role) ? role : ROLES.VISUALIZATION_ARTIST;
+    const allowedRoles = [ROLES.VISUALIZATION_ARTIST, ROLES.PROJECT_MANAGER];
+    if (role && !allowedRoles.includes(role)) {
+      const error = new Error('Invalid role specified. Must be PROJECT_MANAGER or VISUALIZATION_ARTIST.');
+      error.statusCode = 400;
+      throw error;
+    }
+    const assignedRole = role || ROLES.VISUALIZATION_ARTIST;
 
     const organization = await Organization.findById(orgId);
     if (!organization) {
@@ -287,6 +310,8 @@ class OrganizationService {
       error.statusCode = 404;
       throw error;
     }
+
+    assertWorkspaceAccess(user, organization, 'organization');
 
     const userId = (user._id || user.id).toString();
     const isOwner = organization.ownerId.toString() === userId;
@@ -298,9 +323,16 @@ class OrganizationService {
       throw error;
     }
 
+    const orgWorkspaceId = organization.workspaceId || user.workspaceId || null;
     const normalizedEmail = email.trim().toLowerCase();
     const existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
+      if (existingUser.workspaceId && orgWorkspaceId && existingUser.workspaceId.toString() !== orgWorkspaceId.toString()) {
+        const error = new Error('Access denied: User belongs to another studio workspace');
+        error.statusCode = 403;
+        throw error;
+      }
+
       const alreadyInOrg = organization.memberIds.some((m) => m.toString() === existingUser._id.toString());
       if (alreadyInOrg) {
         const error = new Error(`User with email "${normalizedEmail}" is already a member of this firm.`);
@@ -312,6 +344,9 @@ class OrganizationService {
       existingUser.organization = organization.name;
       existingUser.accountType = 'FIRM';
       existingUser.role = assignedRole;
+      if (orgWorkspaceId) {
+        existingUser.workspaceId = orgWorkspaceId;
+      }
       await existingUser.save();
 
       organization.memberIds.push(existingUser._id);
@@ -350,6 +385,7 @@ class OrganizationService {
       role: assignedRole,
       organizationId: organization._id,
       organization: organization.name,
+      workspaceId: orgWorkspaceId,
       accountType: 'FIRM',
       accountStatus: 'ACTIVE'
     });
@@ -382,7 +418,7 @@ class OrganizationService {
   }
 
   /**
-   * Update the organizational role of a team member (Artist <-> PM <-> Client)
+   * Update the organizational role of a team member (Artist <-> PM)
    */
   async updateMemberRole(user, orgId, memberUserId, newRole) {
     if (!mongoose.Types.ObjectId.isValid(orgId) || !mongoose.Types.ObjectId.isValid(memberUserId)) {
@@ -398,6 +434,8 @@ class OrganizationService {
       throw error;
     }
 
+    assertWorkspaceAccess(user, organization, 'organization');
+
     const userId = (user._id || user.id).toString();
     const isOwner = organization.ownerId.toString() === userId;
     const isAdmin = user.role === ROLES.ADMIN;
@@ -408,9 +446,9 @@ class OrganizationService {
       throw error;
     }
 
-    const allowedRoles = [ROLES.VISUALIZATION_ARTIST, ROLES.PROJECT_MANAGER, ROLES.CLIENT];
+    const allowedRoles = [ROLES.VISUALIZATION_ARTIST, ROLES.PROJECT_MANAGER];
     if (!allowedRoles.includes(newRole)) {
-      const error = new Error('Invalid role specified');
+      const error = new Error('Invalid role specified. Must be PROJECT_MANAGER or VISUALIZATION_ARTIST.');
       error.statusCode = 400;
       throw error;
     }

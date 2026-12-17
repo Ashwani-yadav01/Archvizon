@@ -1,27 +1,10 @@
 const authService = require('../services/authService');
-const { sendSuccess, sendError } = require('../utils/response');
+const { sendSuccess } = require('../utils/response');
 
 class AuthController {
-  async register(req, res, next) {
-    try {
-      const { name, email, password, organization, phone } = req.body;
-      const result = await authService.register({
-        name,
-        email,
-        password,
-        organization,
-        phone
-      });
-
-      return sendSuccess(res, 201, 'User account registered successfully', result);
-    } catch (error) {
-      next(error);
-    }
-  }
-
   async registerFirm(req, res, next) {
     try {
-      const { firmName, organizationType, name, email, password, phone, city, country } = req.body;
+      const { firmName, organizationType, name, email, password, phone, city, country, accountRole } = req.body;
       const result = await authService.registerFirm({
         firmName,
         organizationType,
@@ -30,7 +13,8 @@ class AuthController {
         password,
         phone,
         city,
-        country
+        country,
+        accountRole
       });
 
       return sendSuccess(res, 201, 'Firm and administrative owner registered successfully', result);

@@ -1,5 +1,44 @@
-const { body, param, query } = require('express-validator');
+const { body, param } = require('express-validator');
 const { ALL_STATUSES } = require('../constants/projectStatuses');
+
+const agreementValidationRules = [
+  body('agreement')
+    .optional()
+    .isObject()
+    .withMessage('Agreement must be an object'),
+  body('agreement.budget')
+    .optional({ checkFalsy: false })
+    .isFloat({ min: 0 })
+    .withMessage('Agreement budget must be a non-negative number'),
+  body('agreement.currency')
+    .optional()
+    .isIn(['INR', 'USD', 'EUR', 'GBP', 'AED'])
+    .withMessage('Agreement currency must be one of INR, USD, EUR, GBP, AED'),
+  body('agreement.agreedDeliverablesSummary')
+    .optional()
+    .isString()
+    .trim(),
+  body('agreement.includedRevisionRounds')
+    .optional({ checkFalsy: false })
+    .isInt({ min: 0 })
+    .withMessage('Included revision rounds must be a non-negative integer'),
+  body('agreement.extraCameraAnglePrice')
+    .optional({ checkFalsy: false })
+    .isFloat({ min: 0 })
+    .withMessage('Extra camera angle price must be a non-negative number'),
+  body('agreement.majorChangePolicy')
+    .optional()
+    .isString()
+    .trim(),
+  body('agreement.clientName')
+    .optional()
+    .isString()
+    .trim(),
+  body('agreement.scopeRules')
+    .optional()
+    .custom((val) => Array.isArray(val) || typeof val === 'string')
+    .withMessage('Scope rules must be an array of strings or newline-separated text')
+];
 
 const validateCreateProject = [
   body('name')
@@ -24,7 +63,8 @@ const validateCreateProject = [
   body('services')
     .optional()
     .isArray()
-    .withMessage('Services must be an array of service requests')
+    .withMessage('Services must be an array of service requests'),
+  ...agreementValidationRules
 ];
 
 const validateUpdateProject = [
@@ -48,7 +88,8 @@ const validateUpdateProject = [
     .optional({ checkFalsy: true })
     .isISO8601()
     .toDate()
-    .withMessage('Deadline must be a valid ISO8601 date')
+    .withMessage('Deadline must be a valid ISO8601 date'),
+  ...agreementValidationRules
 ];
 
 const validateServiceRequest = [

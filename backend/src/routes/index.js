@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const authRoutes = require('./authRoutes');
 const userRoutes = require('./userRoutes');
@@ -14,14 +15,22 @@ const sceneRoutes = require('./sceneRoutes');
 const catalogRoutes = require('./catalogRoutes');
 const stagingRoutes = require('./stagingRoutes');
 const renderRoutes = require('./renderRoutes');
+const changeOrderRoutes = require('./changeOrderRoutes');
+const reviewRoutes = require('./reviewRoutes');
+const storageService = require('../services/storageService');
+const emailService = require('../services/emailService');
 const { sendSuccess } = require('../utils/response');
 
 // Health check endpoint
 router.get('/health', (req, res) => {
+  const dbConnected = mongoose.connection.readyState === 1;
   return sendSuccess(res, 200, 'Archvizon API is operational', {
     status: 'healthy',
+    database: dbConnected ? 'connected' : 'disconnected',
     timestamp: new Date().toISOString(),
-    uptime: process.uptime()
+    uptime: process.uptime(),
+    storageProvider: storageService.getStorageInfo().provider,
+    emailConfigured: emailService.isConfigured()
   });
 });
 
@@ -40,5 +49,7 @@ router.use('/catalog', catalogRoutes);
 router.use('/staging', stagingRoutes);
 router.use('/render', renderRoutes);
 router.use('/renders', renderRoutes);
+router.use('/change-orders', changeOrderRoutes);
+router.use('/review', reviewRoutes);
 
 module.exports = router;

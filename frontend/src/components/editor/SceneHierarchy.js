@@ -13,12 +13,9 @@ import {
   Lock,
   Unlock,
   Trash2,
-  Copy,
   Search,
-  Plus,
   DoorOpen,
-  AppWindow,
-  Columns
+  AppWindow
 } from 'lucide-react';
 
 export default function SceneHierarchy({

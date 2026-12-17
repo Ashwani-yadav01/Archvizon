@@ -94,6 +94,21 @@ export const projectService = {
   async updateThumbnail(projectId, thumbnailUrl) {
     const res = await api.patch(`/projects/${projectId}/thumbnail`, { thumbnailUrl });
     return res.data;
+  },
+
+  async generateReviewLink(projectId) {
+    const res = await api.post(`/projects/${projectId}/review-link`, {});
+    return res.data;
+  },
+
+  async revokeReviewLink(projectId) {
+    const res = await api.delete(`/projects/${projectId}/review-link`);
+    return res.data;
+  },
+
+  async sendReviewLinkEmail(projectId, data) {
+    const res = await api.post(`/projects/${projectId}/review-link/send`, data);
+    return res.data;
   }
 };
 

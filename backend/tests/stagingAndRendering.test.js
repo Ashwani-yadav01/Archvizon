@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const app = require('../src/app');
 const User = require('../src/models/User');
 const Project = require('../src/models/Project');
+const Assignment = require('../src/models/Assignment');
 const StagingJob = require('../src/models/StagingJob');
 const RenderJob = require('../src/models/RenderJob');
 const { connectDB, disconnectDB } = require('../src/config/db');
@@ -10,12 +11,14 @@ const { ROLES } = require('../src/constants/roles');
 const { signToken } = require('../src/utils/token');
 
 describe('Archvizon Phase 4 — Virtual Staging & Architectural Rendering Tests', () => {
-  const clientId = new mongoose.Types.ObjectId().toString();
-  const otherClientId = new mongoose.Types.ObjectId().toString();
+  const ownerId = new mongoose.Types.ObjectId().toString();
+  const otherOwnerId = new mongoose.Types.ObjectId().toString();
+  const artistId = new mongoose.Types.ObjectId().toString();
   const managerId = new mongoose.Types.ObjectId().toString();
 
-  const clientToken = signToken({ userId: clientId, email: 'client@test.com', role: ROLES.CLIENT });
-  const otherClientToken = signToken({ userId: otherClientId, email: 'other@test.com', role: ROLES.CLIENT });
+  const ownerToken = signToken({ userId: ownerId, email: 'owner@test.com', role: ROLES.FIRM_OWNER });
+  const otherOwnerToken = signToken({ userId: otherOwnerId, email: 'other@test.com', role: ROLES.FIRM_OWNER });
+  const artistToken = signToken({ userId: artistId, email: 'artist@test.com', role: ROLES.VISUALIZATION_ARTIST });
   const managerToken = signToken({ userId: managerId, email: 'pm@test.com', role: ROLES.PROJECT_MANAGER });
 
   let projectId;
@@ -26,8 +29,9 @@ describe('Archvizon Phase 4 — Virtual Staging & Architectural Rendering Tests'
     await connectDB();
     jest.spyOn(User, 'findById').mockImplementation((id) => {
       const idStr = id ? id.toString() : '';
-      let role = ROLES.CLIENT;
+      let role = ROLES.FIRM_OWNER;
       if (idStr === managerId) role = ROLES.PROJECT_MANAGER;
+      if (idStr === artistId) role = ROLES.VISUALIZATION_ARTIST;
 
       return Promise.resolve({
         _id: id,
@@ -42,32 +46,54 @@ describe('Archvizon Phase 4 — Virtual Staging & Architectural Rendering Tests'
     const project = await Project.create({
       name: 'Modern Penthouse Staging & Render',
       propertyType: 'RESIDENTIAL',
-      clientId: new mongoose.Types.ObjectId(clientId)
+      ownerId: new mongoose.Types.ObjectId(ownerId)
     });
     projectId = project._id.toString();
+
+    await Assignment.create({
+      projectId: project._id,
+      assignedTo: new mongoose.Types.ObjectId(artistId),
+      assignedBy: new mongoose.Types.ObjectId(managerId),
+      roleOnProject: ROLES.VISUALIZATION_ARTIST
+    });
   });
 
   afterAll(async () => {
     await StagingJob.deleteMany({ projectId });
     await RenderJob.deleteMany({ projectId });
+    await Assignment.deleteMany({ projectId });
     await Project.findByIdAndDelete(projectId);
     jest.restoreAllMocks();
     await disconnectDB();
   });
 
   describe('Module F: Virtual Staging Engine', () => {
-    it('POST /api/v1/staging/jobs should queue a virtual staging job with custom styling', async () => {
+    it('POST /api/v1/staging/jobs should forbid firm owner & PM (403) and allow assigned artist', async () => {
+      const payload = {
+        projectId,
+        originalImageUrl: '/uploads/staging/mock_vacant_room.jpg',
+        roomType: 'LIVING_ROOM',
+        designStyle: 'SCANDINAVIAN',
+        furnitureDensity: 'BALANCED',
+        colorPalette: 'Warm Beige and Oak Wood'
+      };
+
+      const ownerRes = await request(app)
+        .post('/api/v1/staging/jobs')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send(payload);
+      expect(ownerRes.status).toBe(403);
+
+      const pmRes = await request(app)
+        .post('/api/v1/staging/jobs')
+        .set('Authorization', `Bearer ${managerToken}`)
+        .send(payload);
+      expect(pmRes.status).toBe(403);
+
       const res = await request(app)
         .post('/api/v1/staging/jobs')
-        .set('Authorization', `Bearer ${clientToken}`)
-        .send({
-          projectId,
-          originalImageUrl: '/uploads/staging/mock_vacant_room.jpg',
-          roomType: 'LIVING_ROOM',
-          designStyle: 'SCANDINAVIAN',
-          furnitureDensity: 'BALANCED',
-          colorPalette: 'Warm Beige and Oak Wood'
-        });
+        .set('Authorization', `Bearer ${artistToken}`)
+        .send(payload);
 
       expect(res.status).toBe(201);
       expect(res.body.success).toBe(true);
@@ -78,10 +104,10 @@ describe('Archvizon Phase 4 — Virtual Staging & Architectural Rendering Tests'
       stagingJobId = res.body.data._id;
     });
 
-    it('GET /api/v1/staging/jobs/:id should return staging job details and progress', async () => {
+    it('GET /api/v1/staging/jobs/:id should return staging job details for project owner and artist', async () => {
       const res = await request(app)
         .get(`/api/v1/staging/jobs/${stagingJobId}`)
-        .set('Authorization', `Bearer ${clientToken}`);
+        .set('Authorization', `Bearer ${ownerToken}`);
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
@@ -89,10 +115,10 @@ describe('Archvizon Phase 4 — Virtual Staging & Architectural Rendering Tests'
       expect(res.body.data.preferences.colorPalette).toBe('Warm Beige and Oak Wood');
     });
 
-    it('GET /api/v1/staging/jobs/:id should deny access to unauthorized client (403)', async () => {
+    it('GET /api/v1/staging/jobs/:id should deny access to unauthorized firm owner (403)', async () => {
       const res = await request(app)
         .get(`/api/v1/staging/jobs/${stagingJobId}`)
-        .set('Authorization', `Bearer ${otherClientToken}`);
+        .set('Authorization', `Bearer ${otherOwnerToken}`);
 
       expect(res.status).toBe(403);
       expect(res.body.success).toBe(false);
@@ -101,7 +127,7 @@ describe('Archvizon Phase 4 — Virtual Staging & Architectural Rendering Tests'
     it('GET /api/v1/staging/projects/:projectId should list all staging jobs for the project', async () => {
       const res = await request(app)
         .get(`/api/v1/staging/projects/${projectId}`)
-        .set('Authorization', `Bearer ${clientToken}`);
+        .set('Authorization', `Bearer ${ownerToken}`);
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
@@ -111,18 +137,32 @@ describe('Archvizon Phase 4 — Virtual Staging & Architectural Rendering Tests'
   });
 
   describe('Module G: Architectural Rendering Engine', () => {
-    it('POST /api/v1/render/jobs should queue an architectural render with camera and lighting settings', async () => {
+    it('POST /api/v1/render/jobs should forbid firm owner & PM (403) and allow assigned artist', async () => {
+      const payload = {
+        projectId,
+        resolution: '4K',
+        quality: 'PRODUCTION',
+        cameraPreset: 'PERSPECTIVE',
+        lightingScenario: 'GOLDEN_HOUR',
+        sunIntensity: 1.5
+      };
+
+      const ownerRes = await request(app)
+        .post('/api/v1/render/jobs')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send(payload);
+      expect(ownerRes.status).toBe(403);
+
+      const pmRes = await request(app)
+        .post('/api/v1/render/jobs')
+        .set('Authorization', `Bearer ${managerToken}`)
+        .send(payload);
+      expect(pmRes.status).toBe(403);
+
       const res = await request(app)
         .post('/api/v1/render/jobs')
-        .set('Authorization', `Bearer ${clientToken}`)
-        .send({
-          projectId,
-          resolution: '4K',
-          quality: 'PRODUCTION',
-          cameraPreset: 'PERSPECTIVE',
-          lightingScenario: 'GOLDEN_HOUR',
-          sunIntensity: 1.5
-        });
+        .set('Authorization', `Bearer ${artistToken}`)
+        .send(payload);
 
       expect(res.status).toBe(201);
       expect(res.body.success).toBe(true);
@@ -136,7 +176,7 @@ describe('Archvizon Phase 4 — Virtual Staging & Architectural Rendering Tests'
     it('GET /api/v1/render/jobs/:id should return render job details and progress', async () => {
       const res = await request(app)
         .get(`/api/v1/render/jobs/${renderJobId}`)
-        .set('Authorization', `Bearer ${clientToken}`);
+        .set('Authorization', `Bearer ${ownerToken}`);
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
@@ -156,7 +196,7 @@ describe('Archvizon Phase 4 — Virtual Staging & Architectural Rendering Tests'
     it('GET /api/v1/render/projects/:projectId should list all render jobs for the project', async () => {
       const res = await request(app)
         .get(`/api/v1/render/projects/${projectId}`)
-        .set('Authorization', `Bearer ${clientToken}`);
+        .set('Authorization', `Bearer ${ownerToken}`);
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);

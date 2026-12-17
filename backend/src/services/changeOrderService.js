@@ -1,0 +1,335 @@
+const mongoose = require('mongoose');
+const ChangeOrder = require('../models/ChangeOrder');
+const RevisionRequest = require('../models/RevisionRequest');
+const Project = require('../models/Project');
+const Assignment = require('../models/Assignment');
+const ActivityLog = require('../models/ActivityLog');
+const { ROLES } = require('../constants/roles');
+const notificationService = require('./notificationService');
+const emailService = require('./emailService');
+const User = require('../models/User');
+const config = require('../config/env');
+const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
+const { computeCommercialSummary } = require('../utils/commercialSummary');
+const { normalizeChangeOrderDecision } = require('../utils/revisionHelpers');
+
+class ChangeOrderService {
+  async getProjectChangeOrders(user, projectId) {
+    if (!mongoose.Types.ObjectId.isValid(projectId)) {
+      const error = new Error('Invalid project ID format');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const project = await Project.findById(projectId);
+    if (!project) {
+      const error = new Error('Project not found');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    assertWorkspaceAccess(user, project, 'project');
+
+    if (user.role === ROLES.VISUALIZATION_ARTIST) {
+      const error = new Error('Access denied: Commercial change orders are visible only to studio managers and clients');
+      error.statusCode = 403;
+      throw error;
+    }
+
+    const userId = (user._id || user.id).toString();
+    const isOwner = project.ownerId.toString() === userId;
+    const isSameOrg = Boolean(
+      user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString()
+    );
+    if (user.role === ROLES.FIRM_OWNER && !isOwner && !isSameOrg) {
+      const error = new Error('Access denied: You do not have permission to view change orders for this project');
+      error.statusCode = 403;
+      throw error;
+    }
+
+    const [changeOrders, revisions] = await Promise.all([
+      ChangeOrder.find({ projectId: project._id })
+        .populate('createdBy', 'name email role')
+        .populate('respondedBy', 'name email role')
+        .populate('revisionRequestIds', 'description pinNumber pin assessment additionalCost')
+        .sort({ createdAt: -1 })
+        .lean(),
+      RevisionRequest.find({ projectId: project._id }).lean()
+    ]);
+
+    const commercialSummary = computeCommercialSummary(project, revisions, changeOrders);
+
+    return { changeOrders, commercialSummary };
+  }
+
+  async createChangeOrder(user, projectId, { title, reason = '', revisionRequestIds = [], additionalAmount, deadlineImpactDays }) {
+    if (![ROLES.PROJECT_MANAGER, ROLES.ADMIN].includes(user.role)) {
+      const error = new Error('Access denied: Only Project Managers or Admins can create Change Orders');
+      error.statusCode = 403;
+      throw error;
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(projectId)) {
+      const error = new Error('Invalid project ID format');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    if (!title || !String(title).trim()) {
+      const error = new Error('Change Order title is required');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const project = await Project.findById(projectId);
+    if (!project) {
+      const error = new Error('Project not found');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    assertWorkspaceAccess(user, project, 'project');
+
+    const validRevisionIds = (Array.isArray(revisionRequestIds) ? revisionRequestIds : []).filter((id) =>
+      mongoose.Types.ObjectId.isValid(id)
+    );
+
+    let linkedRevisions = [];
+    if (validRevisionIds.length > 0) {
+      linkedRevisions = await RevisionRequest.find({
+        _id: { $in: validRevisionIds },
+        projectId: project._id
+      });
+    }
+
+    const computedAdditionalAmount =
+      additionalAmount !== undefined && additionalAmount !== null && additionalAmount !== ''
+        ? Number(additionalAmount)
+        : linkedRevisions.reduce((sum, rev) => sum + Number(rev.additionalCost || 0), 0);
+
+    if (Number.isNaN(computedAdditionalAmount) || computedAdditionalAmount < 0) {
+      const error = new Error('Additional amount must be a non-negative number');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const computedDeadlineImpact =
+      deadlineImpactDays !== undefined && deadlineImpactDays !== null && deadlineImpactDays !== ''
+        ? Number(deadlineImpactDays)
+        : linkedRevisions.reduce((sum, rev) => sum + Number(rev.deadlineImpactDays || 0), 0);
+
+    if (Number.isNaN(computedDeadlineImpact) || computedDeadlineImpact < 0) {
+      const error = new Error('Deadline impact days must be a non-negative number');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const existingApproved = await ChangeOrder.find({
+      projectId: project._id,
+      status: 'APPROVED'
+    }).select('additionalAmount');
+
+    const priorApprovedSum = (existingApproved || []).reduce(
+      (sum, co) => sum + Number(co.additionalAmount || 0),
+      0
+    );
+
+    const originalProjectPrice = Number(project.agreement?.budget || 0) + priorApprovedSum;
+    const revisedProjectPrice = originalProjectPrice + computedAdditionalAmount;
+    const currency = project.agreement?.currency || 'INR';
+
+    const changeOrder = new ChangeOrder({
+      workspaceId: project.workspaceId || user.workspaceId || null,
+      projectId: project._id,
+      revisionRequestIds: linkedRevisions.map((r) => r._id),
+      title: String(title).trim(),
+      reason: String(reason || '').trim(),
+      currency,
+      originalProjectPrice,
+      additionalAmount: computedAdditionalAmount,
+      revisedProjectPrice,
+      deadlineImpactDays: computedDeadlineImpact,
+      status: 'AWAITING_APPROVAL',
+      createdBy: user._id || user.id
+    });
+
+    await changeOrder.save();
+
+    if (linkedRevisions.length > 0) {
+      await RevisionRequest.updateMany(
+        { _id: { $in: linkedRevisions.map((r) => r._id) } },
+        { $set: { changeOrderId: changeOrder._id } }
+      );
+    }
+
+    if (project.ownerId) {
+      await notificationService.createNotification({
+        recipientId: project.ownerId,
+        type: 'CHANGE_ORDER_CREATED',
+        title: `Additional Work Proposal: ${changeOrder.title}`,
+        message: `A Change Order for ${currency} ${computedAdditionalAmount} is awaiting your approval on ${project.name}.`,
+        relatedProjectId: project._id
+      });
+
+      if (mongoose.connection.readyState === 1) {
+        try {
+          const ownerUser = await User.findById(project.ownerId).select('email name');
+          if (ownerUser?.email) {
+            const primaryOrigin = (config.clientUrl || 'http://localhost:3000').split(',')[0].trim().replace(/\/$/, '');
+            const reviewUrl = project.reviewToken && project.reviewLinkEnabled ? `${primaryOrigin}/review/${project.reviewToken}` : '';
+            await emailService.sendChangeOrderCreatedEmail({
+              to: ownerUser.email,
+              clientName: project.agreement?.clientName || ownerUser.name,
+              projectName: project.name,
+              title: changeOrder.title,
+              currency,
+              originalPrice: originalProjectPrice,
+              additionalAmount: computedAdditionalAmount,
+              revisedPrice: revisedProjectPrice,
+              reviewUrl
+            });
+          }
+        } catch (err) {
+          // Non-blocking email dispatch
+        }
+      }
+    }
+
+    await ActivityLog.create({
+      actorId: user._id || user.id,
+      actorName: user.name || '',
+      projectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null,
+      action: 'CHANGE_ORDER_CREATED',
+      entityType: 'CHANGE_ORDER',
+      entityId: changeOrder._id,
+      metadata: {
+        title: changeOrder.title,
+        originalProjectPrice,
+        additionalAmount: computedAdditionalAmount,
+        revisedProjectPrice,
+        revisionCount: linkedRevisions.length
+      }
+    });
+
+    return changeOrder.populate([
+      { path: 'createdBy', select: 'name email role' },
+      { path: 'revisionRequestIds', select: 'description pinNumber assessment additionalCost' }
+    ]);
+  }
+
+  async respondToChangeOrder(user, changeOrderId, { decision, responseNotes = '', respondedByName = '' }) {
+    if (!mongoose.Types.ObjectId.isValid(changeOrderId)) {
+      const error = new Error('Invalid change order ID format');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const normalizedDecision = normalizeChangeOrderDecision(decision);
+    if (!normalizedDecision) {
+      const error = new Error("Decision must be either 'APPROVED' or 'REJECTED'");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const changeOrder = await ChangeOrder.findById(changeOrderId).populate('projectId');
+    if (!changeOrder) {
+      const error = new Error('Change Order not found');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const project = changeOrder.projectId;
+    assertWorkspaceAccess(user, project, 'project');
+
+    const userId = (user._id || user.id).toString();
+    const isOwner = project.ownerId.toString() === userId;
+    const isSameOrg = Boolean(
+      user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString()
+    );
+    if (!isOwner && !isSameOrg && user.role !== ROLES.ADMIN) {
+      const error = new Error('Access denied: Only the client owner or admin can approve or decline a Change Order');
+      error.statusCode = 403;
+      throw error;
+    }
+
+    if (changeOrder.status !== 'AWAITING_APPROVAL') {
+      const error = new Error(`Change Order has already been ${changeOrder.status.toLowerCase()}`);
+      error.statusCode = 400;
+      throw error;
+    }
+
+    changeOrder.status = normalizedDecision;
+    changeOrder.respondedBy = user._id || user.id;
+    changeOrder.respondedByName = String(respondedByName || user.name || 'Client').trim();
+    changeOrder.respondedAt = new Date();
+    changeOrder.responseNotes = String(responseNotes || '').trim();
+    await changeOrder.save();
+
+    await notificationService.notifyStaff({
+      type: 'CHANGE_ORDER_RESPONDED',
+      title: `Change Order ${normalizedDecision}: ${changeOrder.title}`,
+      message: `${changeOrder.respondedByName} marked "${changeOrder.title}" as ${normalizedDecision}.`,
+      relatedProjectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null
+    });
+
+    if (normalizedDecision === 'APPROVED') {
+      const assignments = await Assignment.find({ projectId: project._id }).select('assignedTo');
+      for (const assign of assignments || []) {
+        await notificationService.createNotification({
+          recipientId: assign.assignedTo,
+          type: 'CHANGE_ORDER_RESPONDED',
+          title: `Additional Work Approved: ${changeOrder.title}`,
+          message: `Client approved "${changeOrder.title}". You may now execute the approved scope changes.`,
+          relatedProjectId: project._id
+        });
+      }
+    }
+
+    if (mongoose.connection.readyState === 1 && changeOrder.createdBy) {
+      try {
+        const creator = await User.findById(changeOrder.createdBy).select('email name');
+        if (creator?.email) {
+          await emailService.sendChangeOrderDecisionEmail({
+            to: creator.email,
+            recipientName: creator.name,
+            projectName: project.name,
+            title: changeOrder.title,
+            decision: normalizedDecision,
+            respondedByName: changeOrder.respondedByName,
+            currency: changeOrder.currency || 'INR',
+            revisedPrice: changeOrder.revisedProjectPrice
+          });
+        }
+      } catch (err) {
+        // Non-blocking email dispatch
+      }
+    }
+
+    await ActivityLog.create({
+      actorId: user._id || user.id,
+      actorName: changeOrder.respondedByName,
+      projectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null,
+      action: normalizedDecision === 'APPROVED' ? 'CHANGE_ORDER_APPROVED' : 'CHANGE_ORDER_REJECTED',
+      entityType: 'CHANGE_ORDER',
+      entityId: changeOrder._id,
+      metadata: {
+        title: changeOrder.title,
+        additionalAmount: changeOrder.additionalAmount,
+        revisedProjectPrice: changeOrder.revisedProjectPrice,
+        decision: normalizedDecision,
+        responseNotes: changeOrder.responseNotes
+      }
+    });
+
+    return changeOrder.populate([
+      { path: 'createdBy', select: 'name email role' },
+      { path: 'respondedBy', select: 'name email role' },
+      { path: 'revisionRequestIds', select: 'description pinNumber assessment additionalCost' }
+    ]);
+  }
+}
+
+module.exports = new ChangeOrderService();

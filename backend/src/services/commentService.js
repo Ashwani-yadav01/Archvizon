@@ -6,6 +6,7 @@ const Assignment = require('../models/Assignment');
 const ActivityLog = require('../models/ActivityLog');
 const { ROLES } = require('../constants/roles');
 const notificationService = require('./notificationService');
+const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
 
 class CommentService {
   async _verifyProjectAccess(user, projectId) {
@@ -22,11 +23,13 @@ class CommentService {
       throw error;
     }
 
+    assertWorkspaceAccess(user, project, 'project');
+
     const userId = (user._id || user.id).toString();
-    const isOwner = project.clientId.toString() === userId;
+    const isOwner = project.ownerId.toString() === userId;
     const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER;
 
-    if (user.role === ROLES.CLIENT && !isOwner) {
+    if (user.role === ROLES.FIRM_OWNER && !isOwner) {
       const error = new Error('Access denied: You do not have permission to access this project');
       error.statusCode = 403;
       throw error;
@@ -49,8 +52,8 @@ class CommentService {
 
     const filter = { projectId: project._id };
 
-    // Enforce privacy: Clients cannot see internal comments
-    if (user.role === ROLES.CLIENT) {
+    // Enforce privacy: Firm Owners only see external/reported comments
+    if (user.role === ROLES.FIRM_OWNER) {
       filter.isInternal = false;
     }
 
@@ -78,8 +81,8 @@ class CommentService {
     }
 
     let finalIsInternal = isInternal === true || isInternal === 'true';
-    // Clients can never post internal comments
-    if (user.role === ROLES.CLIENT) {
+    // Firm Owners can never post internal staff-only notes
+    if (user.role === ROLES.FIRM_OWNER) {
       finalIsInternal = false;
     }
 
@@ -103,6 +106,7 @@ class CommentService {
 
     const comment = new Comment({
       projectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null,
       deliverableId: validDeliverableId,
       authorId: user._id || user.id,
       message: message.trim(),
@@ -120,10 +124,11 @@ class CommentService {
         type: 'STATUS_CHANGED',
         title: `Internal Note: ${project.name}`,
         message: `${user.name || 'Team member'} posted an internal note on ${project.projectCode}.`,
-        relatedProjectId: project._id
+        relatedProjectId: project._id,
+        workspaceId: project.workspaceId || user.workspaceId || null
       });
     } else {
-      if (user.role === ROLES.CLIENT) {
+      if (user.role === ROLES.FIRM_OWNER) {
         // Notify assigned artists
         const assignments = await Assignment.find({ projectId: project._id }).select('assignedTo');
         for (const assign of assignments) {
@@ -131,7 +136,7 @@ class CommentService {
             recipientId: assign.assignedTo,
             type: 'STATUS_CHANGED',
             title: `Feedback on ${project.name}`,
-            message: `Client commented: "${message.trim().slice(0, 80)}..."`,
+            message: `Firm Owner commented: "${message.trim().slice(0, 80)}..."`,
             relatedProjectId: project._id
           });
         }
@@ -139,18 +144,19 @@ class CommentService {
         // Notify PMs
         await notificationService.notifyStaff({
           type: 'STATUS_CHANGED',
-          title: `Client Feedback: ${project.name}`,
-          message: `Client commented: "${message.trim().slice(0, 80)}..."`,
-          relatedProjectId: project._id
+          title: `Owner Feedback: ${project.name}`,
+          message: `Firm Owner commented: "${message.trim().slice(0, 80)}..."`,
+          relatedProjectId: project._id,
+          workspaceId: project.workspaceId || user.workspaceId || null
         });
       } else {
-        // Staff/Artist commented: notify Client
-        if (project.clientId.toString() !== userId) {
+        // PM/Artist commented: notify Firm Owner
+        if (project.ownerId.toString() !== userId) {
           await notificationService.createNotification({
-            recipientId: project.clientId,
+            recipientId: project.ownerId,
             type: 'STATUS_CHANGED',
             title: `Message on ${project.name}`,
-            message: `${user.name || 'Visualization Team'} commented: "${message.trim().slice(0, 80)}..."`,
+            message: `${user.name || 'Production Team'} commented: "${message.trim().slice(0, 80)}..."`,
             relatedProjectId: project._id
           });
         }
@@ -160,6 +166,7 @@ class CommentService {
     await ActivityLog.create({
       actorId: user._id || user.id,
       projectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null,
       action: 'COMMENT_ADDED',
       entityType: 'COMMENT',
       entityId: comment._id,
@@ -189,6 +196,8 @@ class CommentService {
       error.statusCode = 404;
       throw error;
     }
+
+    assertWorkspaceAccess(user, comment, 'comment');
 
     const userId = (user._id || user.id).toString();
     const isAuthor = comment.authorId.toString() === userId;

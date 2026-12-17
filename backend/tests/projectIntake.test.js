@@ -14,13 +14,13 @@ const { signToken } = require('../src/utils/token');
 const storageService = require('../src/services/storageService');
 
 describe('Archvizon Phase 2 — Project Intake Tests', () => {
-  const clientAId = new mongoose.Types.ObjectId().toString();
-  const clientBId = new mongoose.Types.ObjectId().toString();
+  const ownerAId = new mongoose.Types.ObjectId().toString();
+  const ownerBId = new mongoose.Types.ObjectId().toString();
   const managerId = new mongoose.Types.ObjectId().toString();
   const adminId = new mongoose.Types.ObjectId().toString();
 
-  const clientAToken = signToken({ userId: clientAId, email: 'clientA@test.com', role: ROLES.CLIENT });
-  const clientBToken = signToken({ userId: clientBId, email: 'clientB@test.com', role: ROLES.CLIENT });
+  const ownerAToken = signToken({ userId: ownerAId, email: 'ownerA@test.com', role: ROLES.FIRM_OWNER });
+  const ownerBToken = signToken({ userId: ownerBId, email: 'ownerB@test.com', role: ROLES.FIRM_OWNER });
   const managerToken = signToken({ userId: managerId, email: 'manager@test.com', role: ROLES.PROJECT_MANAGER });
   const adminToken = signToken({ userId: adminId, email: 'admin@test.com', role: ROLES.ADMIN });
 
@@ -28,8 +28,8 @@ describe('Archvizon Phase 2 — Project Intake Tests', () => {
     // Mock User.findById so authenticate middleware resolves quickly in test environment
     jest.spyOn(User, 'findById').mockImplementation((id) => {
       const idStr = id ? id.toString() : '';
-      let role = ROLES.CLIENT;
-      let email = 'client@test.com';
+      let role = ROLES.FIRM_OWNER;
+      let email = 'owner@test.com';
 
       if (idStr === managerId) {
         role = ROLES.PROJECT_MANAGER;
@@ -75,7 +75,7 @@ describe('Archvizon Phase 2 — Project Intake Tests', () => {
     it('should fail validation if project name is missing', async () => {
       const res = await request(app)
         .post('/api/v1/projects')
-        .set('Authorization', `Bearer ${clientAToken}`)
+        .set('Authorization', `Bearer ${ownerAToken}`)
         .send({ description: 'A luxury property' });
 
       expect(res.status).toBe(400);
@@ -86,7 +86,7 @@ describe('Archvizon Phase 2 — Project Intake Tests', () => {
     it('should fail validation if propertyType is invalid', async () => {
       const res = await request(app)
         .post('/api/v1/projects')
-        .set('Authorization', `Bearer ${clientAToken}`)
+        .set('Authorization', `Bearer ${ownerAToken}`)
         .send({ name: 'Sunset Villa', propertyType: 'TREEHOUSE' });
 
       expect(res.status).toBe(400);
@@ -99,7 +99,7 @@ describe('Archvizon Phase 2 — Project Intake Tests', () => {
     it('Project model should automatically generate unique projectCode', async () => {
       const projectDoc = new Project({
         name: 'Azure Residences',
-        clientId: clientAId,
+        ownerId: ownerAId,
         propertyType: 'RESIDENTIAL'
       });
       await projectDoc.validate();
@@ -158,7 +158,7 @@ describe('Archvizon Phase 2 — Project Intake Tests', () => {
     it('Asset model should record source files with required fields', async () => {
       const assetDoc = new Asset({
         projectId: new mongoose.Types.ObjectId(),
-        uploadedBy: clientAId,
+        uploadedBy: ownerAId,
         storageKey: 'projects/123/floorplan.dwg',
         originalName: 'Ground_Floor_Plan.dwg',
         mimeType: 'application/octet-stream',
@@ -168,7 +168,7 @@ describe('Archvizon Phase 2 — Project Intake Tests', () => {
       await assetDoc.validate();
       expect(assetDoc.category).toBe('SOURCE_FILE');
       expect(assetDoc.version).toBe(1);
-      expect(assetDoc.visibility).toBe('CLIENT_VISIBLE');
+      expect(assetDoc.visibility).toBe('OWNER_VISIBLE');
     });
   });
 
@@ -188,13 +188,13 @@ describe('Archvizon Phase 2 — Project Intake Tests', () => {
       const fakeProjectId = new mongoose.Types.ObjectId();
       jest.spyOn(Project, 'findById').mockResolvedValue({
         _id: fakeProjectId,
-        clientId: clientAId,
+        ownerId: ownerAId,
         status: PROJECT_STATUSES.DRAFT
       });
       jest.spyOn(ServiceRequest, 'countDocuments').mockResolvedValue(0);
 
       await expect(
-        projectService.submitProject({ _id: clientAId, id: clientAId, role: ROLES.CLIENT }, fakeProjectId.toString())
+        projectService.submitProject({ _id: ownerAId, id: ownerAId, role: ROLES.FIRM_OWNER }, fakeProjectId.toString())
       ).rejects.toThrow('At least one visualization service must be requested');
     });
 
@@ -203,7 +203,7 @@ describe('Archvizon Phase 2 — Project Intake Tests', () => {
       const mockProject = {
         _id: fakeProjectId,
         projectCode: 'AV-TEST-1001',
-        clientId: clientAId,
+        ownerId: ownerAId,
         status: PROJECT_STATUSES.DRAFT,
         save: jest.fn().mockResolvedValue(true)
       };
@@ -212,26 +212,26 @@ describe('Archvizon Phase 2 — Project Intake Tests', () => {
       jest.spyOn(ActivityLog, 'create').mockResolvedValue(true);
 
       const result = await projectService.submitProject(
-        { _id: clientAId, id: clientAId, role: ROLES.CLIENT },
+        { _id: ownerAId, id: ownerAId, role: ROLES.FIRM_OWNER },
         fakeProjectId.toString()
       );
       expect(mockProject.status).toBe(PROJECT_STATUSES.SUBMITTED);
       expect(mockProject.save).toHaveBeenCalled();
     });
 
-    it('getProjectById should enforce resource-level authorization (prevent cross-client access)', async () => {
+    it('getProjectById should enforce resource-level authorization (prevent cross-firm access)', async () => {
       const fakeProjectId = new mongoose.Types.ObjectId();
       jest.spyOn(Project, 'findById').mockReturnValue({
         populate: jest.fn().mockResolvedValue({
           _id: fakeProjectId,
-          clientId: { _id: clientAId, name: 'Client A' },
+          ownerId: { _id: ownerAId, name: 'Firm Owner A' },
           status: PROJECT_STATUSES.DRAFT
         })
       });
 
-      // Client B attempts to access Client A's project
+      // Firm Owner B attempts to access Firm Owner A's project
       await expect(
-        projectService.getProjectById({ _id: clientBId, id: clientBId, role: ROLES.CLIENT }, fakeProjectId.toString())
+        projectService.getProjectById({ _id: ownerBId, id: ownerBId, role: ROLES.FIRM_OWNER }, fakeProjectId.toString())
       ).rejects.toThrow('Access denied');
     });
   });

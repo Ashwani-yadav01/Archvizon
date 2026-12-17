@@ -1,9 +1,9 @@
+const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
 const Deliverable = require('../models/Deliverable');
 const Asset = require('../models/Asset');
 const Project = require('../models/Project');
-const ServiceRequest = require('../models/ServiceRequest');
 const Assignment = require('../models/Assignment');
 const ActivityLog = require('../models/ActivityLog');
 const { ROLES } = require('../constants/roles');
@@ -11,6 +11,7 @@ const { PROJECT_STATUSES, isValidTransition } = require('../constants/projectSta
 const storageService = require('./storageService');
 const notificationService = require('./notificationService');
 const config = require('../config/env');
+const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
 
 class DeliverableService {
   /**
@@ -30,13 +31,32 @@ class DeliverableService {
       throw error;
     }
 
-    const userId = (user._id || user.id).toString();
-    const isOwner = project.clientId.toString() === userId;
-    const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER;
+    assertWorkspaceAccess(user, project, 'project');
 
-    if (requireUploadPermission) {
-      if (user.role === ROLES.CLIENT) {
-        const error = new Error('Clients are not authorized to upload project deliverables');
+    const userId = (user._id || user.id).toString();
+    const isOwner = project.ownerId.toString() === userId;
+    const isSameOrg = Boolean(
+      user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString()
+    );
+
+    if (requireUploadPermission === 'MANAGE') {
+      if (user.role === ROLES.FIRM_OWNER) {
+        const error = new Error('Firm owners cannot release internal drafts; a Project Manager must release deliverables');
+        error.statusCode = 403;
+        throw error;
+      }
+
+      if (user.role === ROLES.VISUALIZATION_ARTIST) {
+        const isAssigned = await Assignment.exists({ projectId: project._id, assignedTo: userId });
+        if (!isAssigned) {
+          const error = new Error('Access denied: You must be assigned to this project');
+          error.statusCode = 403;
+          throw error;
+        }
+      }
+    } else if (requireUploadPermission) {
+      if (user.role === ROLES.FIRM_OWNER || user.role === ROLES.PROJECT_MANAGER) {
+        const error = new Error('Only assigned Visualization Artists can upload project deliverables');
         error.statusCode = 403;
         throw error;
       }
@@ -51,7 +71,7 @@ class DeliverableService {
       }
     } else {
       // General view access
-      if (user.role === ROLES.CLIENT && !isOwner) {
+      if (user.role === ROLES.FIRM_OWNER && !isOwner && !isSameOrg) {
         const error = new Error('Access denied: You do not have permission to view deliverables for this project');
         error.statusCode = 403;
         throw error;
@@ -78,8 +98,8 @@ class DeliverableService {
 
     const filter = { projectId: project._id };
 
-    // If client is viewing, hide internal draft deliverables
-    if (user.role === ROLES.CLIENT) {
+    // If firm owner is viewing, hide internal draft deliverables
+    if (user.role === ROLES.FIRM_OWNER) {
       filter.reviewStatus = { $ne: 'PENDING_INTERNAL_REVIEW' };
     }
 
@@ -127,8 +147,8 @@ class DeliverableService {
 
     await this._verifyProjectAccess(user, deliverable.projectId, false);
 
-    // Client restriction: Cannot view internal draft deliverable
-    if (user.role === ROLES.CLIENT && deliverable.reviewStatus === 'PENDING_INTERNAL_REVIEW') {
+    // Firm Owner restriction: Cannot view internal draft deliverable
+    if (user.role === ROLES.FIRM_OWNER && deliverable.reviewStatus === 'PENDING_INTERNAL_REVIEW') {
       const error = new Error('This deliverable is currently undergoing internal quality review');
       error.statusCode = 403;
       throw error;
@@ -141,7 +161,7 @@ class DeliverableService {
       $or: [{ _id: rootId }, { parentDeliverableId: rootId }]
     };
 
-    if (user.role === ROLES.CLIENT) {
+    if (user.role === ROLES.FIRM_OWNER) {
       versionFilter.reviewStatus = { $ne: 'PENDING_INTERNAL_REVIEW' };
     }
 
@@ -163,256 +183,280 @@ class DeliverableService {
    * Upload a new initial deliverable (version 1)
    */
   async uploadDeliverable(user, projectId, file, metadata = {}) {
-    const project = await this._verifyProjectAccess(user, projectId, true);
+    try {
+      const project = await this._verifyProjectAccess(user, projectId, true);
 
-    if (!file) {
-      const error = new Error('No deliverable file provided for upload');
-      error.statusCode = 400;
-      throw error;
-    }
-
-    const deliverableType = metadata.deliverableType || 'IMAGE_RENDER';
-    const validTypes = ['IMAGE_RENDER', 'STAGED_IMAGE', 'WALKTHROUGH_VIDEO', 'PANORAMA_360', 'MODEL_3D'];
-    if (!validTypes.includes(deliverableType)) {
-      const error = new Error(`Invalid deliverable type '${deliverableType}'. Valid types: ${validTypes.join(', ')}`);
-      error.statusCode = 400;
-      throw error;
-    }
-
-    const isClientReady = metadata.reviewStatus === 'READY_FOR_CLIENT';
-    const relativePath = path.relative(config.uploadDir, file.path).replace(/\\/g, '/');
-
-    // Create underlying Asset document
-    const asset = new Asset({
-      projectId: project._id,
-      serviceRequestId: metadata.serviceRequestId && mongoose.Types.ObjectId.isValid(metadata.serviceRequestId) ? metadata.serviceRequestId : null,
-      uploadedBy: user._id || user.id,
-      storageKey: relativePath,
-      originalName: file.originalname,
-      mimeType: file.mimetype,
-      size: file.size,
-      category: metadata.isFinal === 'true' || metadata.isFinal === true ? 'FINAL_DELIVERABLE' : 'PREVIEW',
-      visibility: isClientReady ? 'CLIENT_VISIBLE' : 'INTERNAL',
-      version: 1
-    });
-
-    await asset.save();
-
-    let walkthroughMeta = {};
-    if (metadata.metadata) {
-      try {
-        walkthroughMeta = typeof metadata.metadata === 'string' ? JSON.parse(metadata.metadata) : metadata.metadata;
-      } catch (e) {
-        walkthroughMeta = {};
+      if (!file) {
+        const error = new Error('No deliverable file provided for upload');
+        error.statusCode = 400;
+        throw error;
       }
-    }
 
-    const hostedTourUrl = metadata.hostedTourUrl?.trim() || '';
-    const originalAssetId = metadata.originalAssetId && mongoose.Types.ObjectId.isValid(metadata.originalAssetId)
-      ? metadata.originalAssetId
-      : null;
+      const deliverableType = metadata.deliverableType || 'IMAGE_RENDER';
+      const validTypes = ['IMAGE_RENDER', 'STAGED_IMAGE', 'WALKTHROUGH_VIDEO', 'PANORAMA_360', 'MODEL_3D'];
+      if (!validTypes.includes(deliverableType)) {
+        const error = new Error(`Invalid deliverable type '${deliverableType}'. Valid types: ${validTypes.join(', ')}`);
+        error.statusCode = 400;
+        throw error;
+      }
 
-    // Create Deliverable document
-    const deliverable = new Deliverable({
-      projectId: project._id,
-      serviceRequestId: metadata.serviceRequestId && mongoose.Types.ObjectId.isValid(metadata.serviceRequestId) ? metadata.serviceRequestId : null,
-      assetId: asset._id,
-      deliverableType,
-      version: 1,
-      parentDeliverableId: null,
-      title: metadata.title?.trim() || file.originalname,
-      notes: metadata.notes || '',
-      hostedTourUrl,
-      originalAssetId,
-      metadata: walkthroughMeta,
-      uploadedBy: user._id || user.id,
-      reviewStatus: isClientReady ? 'READY_FOR_CLIENT' : 'PENDING_INTERNAL_REVIEW'
-    });
+      const isOwnerReady = metadata.reviewStatus === 'READY_FOR_OWNER';
+      const relativePath = path.relative(config.uploadDir, file.path).replace(/\\/g, '/');
+      await storageService.saveUploadedFile(file.path, relativePath, file.mimetype);
 
-    await deliverable.save();
-
-    // If client-ready, notify client and update project status to CLIENT_REVIEW if currently IN_PROGRESS
-    if (isClientReady) {
-      await notificationService.createNotification({
-        recipientId: project.clientId,
-        type: 'DELIVERABLE_UPLOADED',
-        title: `Deliverable Ready for Review: ${deliverable.title}`,
-        message: `A new ${deliverableType.replace(/_/g, ' ')} (v1) has been uploaded for your review.`,
-        relatedProjectId: project._id
+      // Create underlying Asset document
+      const asset = new Asset({
+        projectId: project._id,
+        workspaceId: project.workspaceId || user.workspaceId || null,
+        serviceRequestId: metadata.serviceRequestId && mongoose.Types.ObjectId.isValid(metadata.serviceRequestId) ? metadata.serviceRequestId : null,
+        uploadedBy: user._id || user.id,
+        storageKey: relativePath,
+        originalName: file.originalname,
+        mimeType: file.mimetype,
+        size: file.size,
+        category: metadata.isFinal === 'true' || metadata.isFinal === true ? 'FINAL_DELIVERABLE' : 'PREVIEW',
+        visibility: isOwnerReady ? 'OWNER_VISIBLE' : 'INTERNAL',
+        version: 1
       });
 
-      if (['IN_PROGRESS', 'INTERNAL_REVIEW'].includes(project.status) && isValidTransition(project.status, PROJECT_STATUSES.CLIENT_REVIEW)) {
-        project.status = PROJECT_STATUSES.CLIENT_REVIEW;
-        await project.save();
-      }
-    } else {
-      // Notify staff of new internal draft
-      await notificationService.notifyStaff({
-        type: 'DELIVERABLE_UPLOADED',
-        title: `Draft Uploaded: ${deliverable.title}`,
-        message: `Artist uploaded v1 for internal review on project ${project.projectCode}.`,
-        relatedProjectId: project._id
-      });
-    }
+      await asset.save();
 
-    await ActivityLog.create({
-      actorId: user._id || user.id,
-      projectId: project._id,
-      action: 'DELIVERABLE_UPLOADED',
-      entityType: 'DELIVERABLE',
-      entityId: deliverable._id,
-      metadata: {
-        title: deliverable.title,
-        version: 1,
+      let deliverableMeta = {};
+      if (metadata.metadata) {
+        try {
+          deliverableMeta = typeof metadata.metadata === 'string' ? JSON.parse(metadata.metadata) : metadata.metadata;
+        } catch (e) {
+          deliverableMeta = {};
+        }
+      }
+
+      const hostedTourUrl = metadata.hostedTourUrl?.trim() || '';
+      const originalAssetId = metadata.originalAssetId && mongoose.Types.ObjectId.isValid(metadata.originalAssetId)
+        ? metadata.originalAssetId
+        : null;
+
+      // Create Deliverable document
+      const deliverable = new Deliverable({
+        projectId: project._id,
+        workspaceId: project.workspaceId || user.workspaceId || null,
+        serviceRequestId: metadata.serviceRequestId && mongoose.Types.ObjectId.isValid(metadata.serviceRequestId) ? metadata.serviceRequestId : null,
+        assetId: asset._id,
         deliverableType,
-        reviewStatus: deliverable.reviewStatus
-      }
-    });
+        version: 1,
+        parentDeliverableId: null,
+        title: metadata.title?.trim() || file.originalname,
+        notes: metadata.notes || '',
+        hostedTourUrl,
+        originalAssetId,
+        metadata: deliverableMeta,
+        uploadedBy: user._id || user.id,
+        reviewStatus: isOwnerReady ? 'READY_FOR_OWNER' : 'PENDING_INTERNAL_REVIEW'
+      });
 
-    return deliverable.populate([
-      { path: 'assetId' },
-      { path: 'originalAssetId' },
-      { path: 'uploadedBy', select: 'name email role' },
-      { path: 'serviceRequestId', select: 'serviceType status' }
-    ]);
+      await deliverable.save();
+
+      // If owner-ready, notify firm owner and update project status to OWNER_REVIEW if currently IN_PROGRESS
+      if (isOwnerReady) {
+        await notificationService.createNotification({
+          recipientId: project.ownerId,
+          type: 'DELIVERABLE_UPLOADED',
+          title: `Deliverable Ready for Review: ${deliverable.title}`,
+          message: `A new ${deliverableType.replace(/_/g, ' ')} (v1) has been uploaded for your review.`,
+          relatedProjectId: project._id
+        });
+
+        if (['IN_PROGRESS', 'INTERNAL_REVIEW'].includes(project.status) && isValidTransition(project.status, PROJECT_STATUSES.OWNER_REVIEW)) {
+          project.status = PROJECT_STATUSES.OWNER_REVIEW;
+          await project.save();
+        }
+      } else {
+        // Notify project manager / staff of new internal draft
+        await notificationService.notifyStaff({
+          type: 'DELIVERABLE_UPLOADED',
+          title: `Draft Uploaded: ${deliverable.title}`,
+          message: `Artist uploaded v1 for internal review on project ${project.projectCode}.`,
+          relatedProjectId: project._id,
+          workspaceId: project.workspaceId || user.workspaceId || null
+        });
+      }
+
+      await ActivityLog.create({
+        actorId: user._id || user.id,
+        projectId: project._id,
+        workspaceId: project.workspaceId || user.workspaceId || null,
+        action: 'DELIVERABLE_UPLOADED',
+        entityType: 'DELIVERABLE',
+        entityId: deliverable._id,
+        metadata: {
+          title: deliverable.title,
+          version: 1,
+          deliverableType,
+          reviewStatus: deliverable.reviewStatus
+        }
+      });
+
+      return deliverable.populate([
+        { path: 'assetId' },
+        { path: 'originalAssetId' },
+        { path: 'uploadedBy', select: 'name email role' },
+        { path: 'serviceRequestId', select: 'serviceType status' }
+      ]);
+    } catch (error) {
+      if (file?.path && fs.existsSync(file.path)) {
+        await fs.promises.unlink(file.path).catch(() => {});
+      }
+      throw error;
+    }
   }
 
   /**
    * Upload a subsequent version for an existing deliverable track
    */
   async uploadNewVersion(user, deliverableId, file, metadata = {}) {
-    if (!mongoose.Types.ObjectId.isValid(deliverableId)) {
-      const error = new Error('Invalid deliverable ID format');
-      error.statusCode = 400;
-      throw error;
-    }
-
-    const previousDeliverable = await Deliverable.findById(deliverableId);
-    if (!previousDeliverable) {
-      const error = new Error('Deliverable track not found');
-      error.statusCode = 404;
-      throw error;
-    }
-
-    const project = await this._verifyProjectAccess(user, previousDeliverable.projectId, true);
-
-    if (!file) {
-      const error = new Error('No deliverable file provided for upload');
-      error.statusCode = 400;
-      throw error;
-    }
-
-    const rootId = previousDeliverable.parentDeliverableId || previousDeliverable._id;
-
-    // Determine highest existing version in this track
-    const highestVersionDoc = await Deliverable.findOne({
-      $or: [{ _id: rootId }, { parentDeliverableId: rootId }]
-    })
-      .sort({ version: -1 })
-      .select('version');
-
-    const nextVersion = (highestVersionDoc?.version || 1) + 1;
-    const isClientReady = metadata.reviewStatus === 'READY_FOR_CLIENT';
-    const relativePath = path.relative(config.uploadDir, file.path).replace(/\\/g, '/');
-
-    // Create new Asset document preserving version history
-    const asset = new Asset({
-      projectId: project._id,
-      serviceRequestId: previousDeliverable.serviceRequestId,
-      uploadedBy: user._id || user.id,
-      storageKey: relativePath,
-      originalName: file.originalname,
-      mimeType: file.mimetype,
-      size: file.size,
-      category: metadata.isFinal === 'true' || metadata.isFinal === true ? 'FINAL_DELIVERABLE' : 'PREVIEW',
-      visibility: isClientReady ? 'CLIENT_VISIBLE' : 'INTERNAL',
-      version: nextVersion
-    });
-
-    await asset.save();
-
-    let walkthroughMeta = {};
-    if (metadata.metadata) {
-      try {
-        walkthroughMeta = typeof metadata.metadata === 'string' ? JSON.parse(metadata.metadata) : metadata.metadata;
-      } catch (e) {
-        walkthroughMeta = previousDeliverable.metadata || {};
+    try {
+      if (!mongoose.Types.ObjectId.isValid(deliverableId)) {
+        const error = new Error('Invalid deliverable ID format');
+        error.statusCode = 400;
+        throw error;
       }
-    } else {
-      walkthroughMeta = previousDeliverable.metadata || {};
-    }
 
-    const hostedTourUrl = metadata.hostedTourUrl !== undefined
-      ? metadata.hostedTourUrl.trim()
-      : (previousDeliverable.hostedTourUrl || '');
+      const previousDeliverable = await Deliverable.findById(deliverableId);
+      if (!previousDeliverable) {
+        const error = new Error('Deliverable track not found');
+        error.statusCode = 404;
+        throw error;
+      }
 
-    const originalAssetId = metadata.originalAssetId && mongoose.Types.ObjectId.isValid(metadata.originalAssetId)
-      ? metadata.originalAssetId
-      : previousDeliverable.originalAssetId;
+      const project = await this._verifyProjectAccess(user, previousDeliverable.projectId, true);
 
-    const deliverable = new Deliverable({
-      projectId: project._id,
-      serviceRequestId: previousDeliverable.serviceRequestId,
-      assetId: asset._id,
-      deliverableType: previousDeliverable.deliverableType,
-      version: nextVersion,
-      parentDeliverableId: rootId,
-      title: metadata.title?.trim() || previousDeliverable.title,
-      notes: metadata.notes || '',
-      hostedTourUrl,
-      originalAssetId,
-      metadata: walkthroughMeta,
-      uploadedBy: user._id || user.id,
-      reviewStatus: isClientReady ? 'READY_FOR_CLIENT' : 'PENDING_INTERNAL_REVIEW'
-    });
+      if (!file) {
+        const error = new Error('No deliverable file provided for upload');
+        error.statusCode = 400;
+        throw error;
+      }
 
-    await deliverable.save();
+      const rootId = previousDeliverable.parentDeliverableId || previousDeliverable._id;
 
-    if (isClientReady) {
-      await notificationService.createNotification({
-        recipientId: project.clientId,
-        type: 'DELIVERABLE_UPLOADED',
-        title: `New Version Ready: ${deliverable.title} (v${nextVersion})`,
-        message: `Version ${nextVersion} has been uploaded for your review.`,
-        relatedProjectId: project._id
+      // Determine highest existing version in this track
+      const highestVersionDoc = await Deliverable.findOne({
+        $or: [{ _id: rootId }, { parentDeliverableId: rootId }]
+      })
+        .sort({ version: -1 })
+        .select('version');
+
+      const nextVersion = (highestVersionDoc?.version || 1) + 1;
+      const isOwnerReady = metadata.reviewStatus === 'READY_FOR_OWNER';
+      const relativePath = path.relative(config.uploadDir, file.path).replace(/\\/g, '/');
+      await storageService.saveUploadedFile(file.path, relativePath, file.mimetype);
+
+      // Create new Asset document preserving version history
+      const asset = new Asset({
+        projectId: project._id,
+        workspaceId: project.workspaceId || user.workspaceId || null,
+        serviceRequestId: previousDeliverable.serviceRequestId,
+        uploadedBy: user._id || user.id,
+        storageKey: relativePath,
+        originalName: file.originalname,
+        mimeType: file.mimetype,
+        size: file.size,
+        category: metadata.isFinal === 'true' || metadata.isFinal === true ? 'FINAL_DELIVERABLE' : 'PREVIEW',
+        visibility: isOwnerReady ? 'OWNER_VISIBLE' : 'INTERNAL',
+        version: nextVersion
       });
 
-      if (['IN_PROGRESS', 'INTERNAL_REVIEW', 'REVISION_REQUESTED'].includes(project.status) && isValidTransition(project.status, PROJECT_STATUSES.CLIENT_REVIEW)) {
-        project.status = PROJECT_STATUSES.CLIENT_REVIEW;
-        await project.save();
-      }
-    } else {
-      await notificationService.notifyStaff({
-        type: 'DELIVERABLE_UPLOADED',
-        title: `Draft v${nextVersion} Uploaded: ${deliverable.title}`,
-        message: `Artist uploaded iteration v${nextVersion} for internal review.`,
-        relatedProjectId: project._id
-      });
-    }
+      await asset.save();
 
-    await ActivityLog.create({
-      actorId: user._id || user.id,
-      projectId: project._id,
-      action: 'DELIVERABLE_VERSION_UPLOADED',
-      entityType: 'DELIVERABLE',
-      entityId: deliverable._id,
-      metadata: {
-        title: deliverable.title,
+      let deliverableMeta = {};
+      if (metadata.metadata) {
+        try {
+          deliverableMeta = typeof metadata.metadata === 'string' ? JSON.parse(metadata.metadata) : metadata.metadata;
+        } catch (e) {
+          deliverableMeta = previousDeliverable.metadata || {};
+        }
+      } else {
+        deliverableMeta = previousDeliverable.metadata || {};
+      }
+
+      const hostedTourUrl = metadata.hostedTourUrl !== undefined
+        ? metadata.hostedTourUrl.trim()
+        : (previousDeliverable.hostedTourUrl || '');
+
+      const originalAssetId = metadata.originalAssetId && mongoose.Types.ObjectId.isValid(metadata.originalAssetId)
+        ? metadata.originalAssetId
+        : previousDeliverable.originalAssetId;
+
+      const deliverable = new Deliverable({
+        projectId: project._id,
+        workspaceId: project.workspaceId || user.workspaceId || null,
+        serviceRequestId: previousDeliverable.serviceRequestId,
+        assetId: asset._id,
+        deliverableType: previousDeliverable.deliverableType,
         version: nextVersion,
-        reviewStatus: deliverable.reviewStatus
-      }
-    });
+        parentDeliverableId: rootId,
+        title: metadata.title?.trim() || previousDeliverable.title,
+        notes: metadata.notes || '',
+        hostedTourUrl,
+        originalAssetId,
+        metadata: deliverableMeta,
+        uploadedBy: user._id || user.id,
+        reviewStatus: isOwnerReady ? 'READY_FOR_OWNER' : 'PENDING_INTERNAL_REVIEW'
+      });
 
-    return deliverable.populate([
-      { path: 'assetId' },
-      { path: 'originalAssetId' },
-      { path: 'uploadedBy', select: 'name email role' },
-      { path: 'serviceRequestId', select: 'serviceType status' }
-    ]);
+      await deliverable.save();
+
+      if (isOwnerReady) {
+        await notificationService.createNotification({
+          recipientId: project.ownerId,
+          type: 'DELIVERABLE_UPLOADED',
+          title: `New Version Ready: ${deliverable.title} (v${nextVersion})`,
+          message: `Version ${nextVersion} has been uploaded for your review.`,
+          relatedProjectId: project._id
+        });
+
+        if (['IN_PROGRESS', 'INTERNAL_REVIEW', 'REVISION_REQUESTED'].includes(project.status) && isValidTransition(project.status, PROJECT_STATUSES.OWNER_REVIEW)) {
+          project.status = PROJECT_STATUSES.OWNER_REVIEW;
+          await project.save();
+        }
+      } else {
+        await notificationService.notifyStaff({
+          type: 'DELIVERABLE_UPLOADED',
+          title: `Draft v${nextVersion} Uploaded: ${deliverable.title}`,
+          message: `Artist uploaded iteration v${nextVersion} for internal review.`,
+          relatedProjectId: project._id,
+          workspaceId: project.workspaceId || user.workspaceId || null
+        });
+      }
+
+      await ActivityLog.create({
+        actorId: user._id || user.id,
+        projectId: project._id,
+        workspaceId: project.workspaceId || user.workspaceId || null,
+        action: 'DELIVERABLE_VERSION_UPLOADED',
+        entityType: 'DELIVERABLE',
+        entityId: deliverable._id,
+        metadata: {
+          title: deliverable.title,
+          version: nextVersion,
+          reviewStatus: deliverable.reviewStatus
+        }
+      });
+
+      return deliverable.populate([
+        { path: 'assetId' },
+        { path: 'originalAssetId' },
+        { path: 'uploadedBy', select: 'name email role' },
+        { path: 'serviceRequestId', select: 'serviceType status' }
+      ]);
+    } catch (error) {
+      if (file?.path && fs.existsSync(file.path)) {
+        await fs.promises.unlink(file.path).catch(() => {});
+      }
+      throw error;
+    }
   }
 
   /**
-   * Update review status of a deliverable (e.g. from PENDING_INTERNAL_REVIEW to READY_FOR_CLIENT)
+   * Update review status of a deliverable (e.g. from PENDING_INTERNAL_REVIEW to READY_FOR_OWNER)
    */
   async updateDeliverableStatus(user, deliverableId, { reviewStatus, notes = '' }) {
     if (!mongoose.Types.ObjectId.isValid(deliverableId)) {
@@ -429,9 +473,9 @@ class DeliverableService {
     }
 
     const project = deliverable.projectId;
-    await this._verifyProjectAccess(user, project._id, true);
+    await this._verifyProjectAccess(user, project._id, 'MANAGE');
 
-    const validStatuses = ['PENDING_INTERNAL_REVIEW', 'READY_FOR_CLIENT', 'REVISION_REQUESTED', 'APPROVED'];
+    const validStatuses = ['PENDING_INTERNAL_REVIEW', 'READY_FOR_OWNER', 'REVISION_REQUESTED', 'APPROVED'];
     if (!validStatuses.includes(reviewStatus)) {
       const error = new Error(`Invalid review status '${reviewStatus}'`);
       error.statusCode = 400;
@@ -445,20 +489,20 @@ class DeliverableService {
     }
 
     // Update asset visibility
-    if (reviewStatus === 'READY_FOR_CLIENT' || reviewStatus === 'APPROVED') {
-      await Asset.findByIdAndUpdate(deliverable.assetId, { visibility: 'CLIENT_VISIBLE' });
+    if (reviewStatus === 'READY_FOR_OWNER' || reviewStatus === 'APPROVED') {
+      await Asset.findByIdAndUpdate(deliverable.assetId, { visibility: 'OWNER_VISIBLE' });
 
-      // Notify Client
+      // Notify Firm Owner
       await notificationService.createNotification({
-        recipientId: project.clientId,
+        recipientId: project.ownerId,
         type: 'DELIVERABLE_UPLOADED',
         title: `Deliverable Released for Review: ${deliverable.title}`,
-        message: `Version ${deliverable.version} is now available in your project portal.`,
+        message: `Version ${deliverable.version} has been reviewed by the Project Manager and is ready in your portal.`,
         relatedProjectId: project._id
       });
 
-      if (['IN_PROGRESS', 'INTERNAL_REVIEW'].includes(project.status) && isValidTransition(project.status, PROJECT_STATUSES.CLIENT_REVIEW)) {
-        project.status = PROJECT_STATUSES.CLIENT_REVIEW;
+      if (['IN_PROGRESS', 'INTERNAL_REVIEW'].includes(project.status) && isValidTransition(project.status, PROJECT_STATUSES.OWNER_REVIEW)) {
+        project.status = PROJECT_STATUSES.OWNER_REVIEW;
         await project.save();
       }
     }
@@ -468,6 +512,7 @@ class DeliverableService {
     await ActivityLog.create({
       actorId: user._id || user.id,
       projectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null,
       action: 'DELIVERABLE_STATUS_UPDATED',
       entityType: 'DELIVERABLE',
       entityId: deliverable._id,
@@ -500,24 +545,22 @@ class DeliverableService {
 
     await this._verifyProjectAccess(user, deliverable.projectId, false);
 
-    // Client restriction: Cannot access files under internal review
-    if (user.role === ROLES.CLIENT && deliverable.reviewStatus === 'PENDING_INTERNAL_REVIEW') {
+    // Firm Owner restriction: Cannot access files under internal review
+    if (user.role === ROLES.FIRM_OWNER && deliverable.reviewStatus === 'PENDING_INTERNAL_REVIEW') {
       const error = new Error('Access denied: Deliverable file is currently in internal quality review');
       error.statusCode = 403;
       throw error;
     }
 
     const asset = deliverable.assetId;
-    const filePath = storageService.getFilePath(asset.storageKey);
-
-    if (!storageService.fileExists(asset.storageKey)) {
-      const error = new Error('Underlying deliverable file is missing from storage');
-      error.statusCode = 404;
-      throw error;
-    }
+    const { filePath, stream } = await storageService.resolveReadableAsset(
+      asset.storageKey,
+      'Underlying deliverable file is missing from storage'
+    );
 
     return {
       filePath,
+      stream,
       mimeType: asset.mimeType,
       originalName: asset.originalName,
       size: asset.size,

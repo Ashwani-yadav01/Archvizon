@@ -1,5 +1,6 @@
 const assetService = require('../services/assetService');
 const { sendSuccess } = require('../utils/response');
+const { streamFileResponse } = require('../utils/streamResponse');
 
 class AssetController {
   async uploadAsset(req, res, next) {
@@ -27,7 +28,19 @@ class AssetController {
 
   async downloadAsset(req, res, next) {
     try {
-      const { asset, filePath } = await assetService.getAssetForDownload(req.user, req.params.id);
+      const { asset, filePath, stream } = await assetService.getAssetForDownload(req.user, req.params.id);
+      if (stream) {
+        return streamFileResponse({
+          res,
+          next,
+          filePath,
+          stream,
+          mimeType: asset.mimeType,
+          disposition: 'attachment',
+          originalName: asset.originalName,
+          size: asset.size
+        });
+      }
       return res.download(filePath, asset.originalName);
     } catch (error) {
       next(error);

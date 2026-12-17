@@ -6,7 +6,7 @@ import Footer from '../components/common/Footer';
 
 export const metadata = {
   title: 'Archvizon — Architectural Visualization Platform',
-  description: 'Client and production-management platform for photorealistic CGI rendering, virtual staging, and virtual walkthroughs.'
+  description: 'Architectural visualization production-management platform for photorealistic CGI rendering, virtual staging, and virtual walkthroughs.'
 };
 
 export default function RootLayout({ children }) {

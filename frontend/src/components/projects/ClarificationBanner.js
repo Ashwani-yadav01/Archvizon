@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { AlertTriangle, Send, CheckCircle2, Clock, MessageSquare } from 'lucide-react';
 import projectService from '../../services/projectService';
 
-export default function ClarificationBanner({ project, isClient, onClarificationResponded }) {
+export default function ClarificationBanner({ project, isFirmOwner, onClarificationResponded }) {
   const [responseMsg, setResponseMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -65,7 +65,7 @@ export default function ClarificationBanner({ project, isClient, onClarification
             {clarification.message || 'Please review missing requirements or files and submit clarification.'}
           </div>
 
-          {isClient ? (
+          {isFirmOwner ? (
             <div className="mt-4 pt-4 border-t border-amber-800/40">
               {error && (
                 <div className="mb-3 p-2.5 bg-rose-950/60 border border-rose-800 rounded-lg text-rose-300 text-xs">
@@ -110,7 +110,7 @@ export default function ClarificationBanner({ project, isClient, onClarification
           ) : (
             <div className="mt-3 flex items-center gap-2 text-xs text-amber-300/80">
               <MessageSquare className="w-3.5 h-3.5" />
-              <span>Awaiting client to address notes and re-submit for review.</span>
+              <span>Awaiting Firm Owner to address notes and re-submit for review.</span>
             </div>
           )}
         </div>

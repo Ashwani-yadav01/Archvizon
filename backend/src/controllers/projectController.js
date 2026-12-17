@@ -1,5 +1,5 @@
 const projectService = require('../services/projectService');
-const { sendSuccess, sendError } = require('../utils/response');
+const { sendSuccess } = require('../utils/response');
 
 class ProjectController {
   async createProject(req, res, next) {
@@ -88,6 +88,33 @@ class ProjectController {
       const { thumbnailUrl } = req.body;
       const project = await projectService.updateThumbnail(req.user, req.params.id, thumbnailUrl);
       return sendSuccess(res, 200, 'Project thumbnail updated', { project });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async generateReviewLink(req, res, next) {
+    try {
+      const reviewLink = await projectService.generateReviewLink(req.user, req.params.id);
+      return sendSuccess(res, 200, 'Client review link generated successfully', { reviewLink });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async revokeReviewLink(req, res, next) {
+    try {
+      const reviewLink = await projectService.revokeReviewLink(req.user, req.params.id);
+      return sendSuccess(res, 200, 'Client review link revoked successfully', { reviewLink });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async sendReviewLinkEmail(req, res, next) {
+    try {
+      const result = await projectService.sendReviewLinkEmail(req.user, req.params.id, req.body);
+      return sendSuccess(res, 200, 'Client review link dispatched', result);
     } catch (error) {
       next(error);
     }

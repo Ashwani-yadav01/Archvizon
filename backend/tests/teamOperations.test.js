@@ -19,13 +19,13 @@ const assignmentService = require('../src/services/assignmentService');
 const notificationService = require('../src/services/notificationService');
 
 describe('Archvizon Phase 3 — Team Operations Tests', () => {
-  const clientId = new mongoose.Types.ObjectId().toString();
+  const ownerId = new mongoose.Types.ObjectId().toString();
   const managerId = new mongoose.Types.ObjectId().toString();
   const adminId = new mongoose.Types.ObjectId().toString();
   const artistId = new mongoose.Types.ObjectId().toString();
   const unassignedArtistId = new mongoose.Types.ObjectId().toString();
 
-  const clientToken = signToken({ userId: clientId, email: 'client@archvizon.com', role: ROLES.CLIENT });
+  const ownerToken = signToken({ userId: ownerId, email: 'owner@archvizon.com', role: ROLES.FIRM_OWNER });
   const managerToken = signToken({ userId: managerId, email: 'pm@archvizon.com', role: ROLES.PROJECT_MANAGER });
   const adminToken = signToken({ userId: adminId, email: 'admin@archvizon.com', role: ROLES.ADMIN });
   const artistToken = signToken({ userId: artistId, email: 'artist@archvizon.com', role: ROLES.VISUALIZATION_ARTIST });
@@ -38,9 +38,9 @@ describe('Archvizon Phase 3 — Team Operations Tests', () => {
   beforeAll(() => {
     jest.spyOn(User, 'findById').mockImplementation((id) => {
       const idStr = id ? id.toString() : '';
-      let role = ROLES.CLIENT;
-      let email = 'client@archvizon.com';
-      let name = 'Client User';
+      let role = ROLES.FIRM_OWNER;
+      let email = 'owner@archvizon.com';
+      let name = 'Firm Owner';
 
       if (idStr === managerId) {
         role = ROLES.PROJECT_MANAGER;
@@ -86,7 +86,7 @@ describe('Archvizon Phase 3 — Team Operations Tests', () => {
         _id: fakeProjId,
         name: 'Skyline Tower',
         projectCode: 'AV-SKY-001',
-        clientId: new mongoose.Types.ObjectId(clientId),
+        ownerId: new mongoose.Types.ObjectId(ownerId),
         status: PROJECT_STATUSES.SUBMITTED,
         save: jest.fn().mockResolvedValue(true)
       };
@@ -113,7 +113,7 @@ describe('Archvizon Phase 3 — Team Operations Tests', () => {
       const mockProject = {
         _id: fakeProjId,
         name: 'Skyline Tower',
-        clientId: new mongoose.Types.ObjectId(clientId),
+        ownerId: new mongoose.Types.ObjectId(ownerId),
         status: PROJECT_STATUSES.SUBMITTED
       };
 
@@ -136,7 +136,7 @@ describe('Archvizon Phase 3 — Team Operations Tests', () => {
         _id: fakeProjId,
         name: 'Harbor Residences',
         projectCode: 'AV-HRB-002',
-        clientId: new mongoose.Types.ObjectId(clientId),
+        ownerId: new mongoose.Types.ObjectId(ownerId),
         status: PROJECT_STATUSES.UNDER_REVIEW,
         clarificationRequest: {},
         save: jest.fn().mockResolvedValue(true)
@@ -160,7 +160,7 @@ describe('Archvizon Phase 3 — Team Operations Tests', () => {
       expect(notifSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'CLARIFICATION_REQUESTED',
-          recipientId: mockProject.clientId
+          recipientId: mockProject.ownerId
         })
       );
     });
@@ -169,7 +169,7 @@ describe('Archvizon Phase 3 — Team Operations Tests', () => {
       const fakeProjId = new mongoose.Types.ObjectId();
       const mockProject = {
         _id: fakeProjId,
-        clientId: new mongoose.Types.ObjectId(clientId),
+        ownerId: new mongoose.Types.ObjectId(ownerId),
         status: PROJECT_STATUSES.UNDER_REVIEW
       };
 
@@ -186,12 +186,12 @@ describe('Archvizon Phase 3 — Team Operations Tests', () => {
       expect(res.body.message).toContain('Clarification notes explaining missing information are required');
     });
 
-    it('Client should respond to clarification and move project back to SUBMITTED', async () => {
+    it('Firm Owner should respond to clarification and move project back to SUBMITTED', async () => {
       const fakeProjId = new mongoose.Types.ObjectId();
       const mockProject = {
         _id: fakeProjId,
         name: 'Harbor Residences',
-        clientId: new mongoose.Types.ObjectId(clientId),
+        ownerId: new mongoose.Types.ObjectId(ownerId),
         status: PROJECT_STATUSES.AWAITING_INFORMATION,
         clarificationRequest: { message: 'Missing CAD', resolved: false },
         save: jest.fn().mockResolvedValue(true)
@@ -203,7 +203,7 @@ describe('Archvizon Phase 3 — Team Operations Tests', () => {
 
       const res = await request(app)
         .post(`/api/v1/projects/${fakeProjId}/clarification/respond`)
-        .set('Authorization', `Bearer ${clientToken}`)
+        .set('Authorization', `Bearer ${ownerToken}`)
         .send({
           responseMessage: 'Uploaded DWG floor plans under Assets section.'
         });
@@ -223,7 +223,7 @@ describe('Archvizon Phase 3 — Team Operations Tests', () => {
         _id: fakeProjId,
         name: 'Marina Bay Penthouse',
         projectCode: 'AV-MBP-003',
-        clientId: new mongoose.Types.ObjectId(clientId),
+        ownerId: new mongoose.Types.ObjectId(ownerId),
         status: PROJECT_STATUSES.UNDER_REVIEW,
         save: jest.fn().mockResolvedValue(true)
       };
@@ -260,25 +260,60 @@ describe('Archvizon Phase 3 — Team Operations Tests', () => {
       );
     });
 
-    it('Client should be forbidden from assigning team members (RBAC)', async () => {
+    it('Firm Owner should be able to assign a Project Manager to their project', async () => {
+      const fakeProjId = new mongoose.Types.ObjectId();
+      const mockProject = {
+        _id: fakeProjId,
+        name: 'Marina Bay Penthouse',
+        projectCode: 'AV-MBP-004',
+        ownerId: new mongoose.Types.ObjectId(ownerId),
+        status: PROJECT_STATUSES.SUBMITTED,
+        save: jest.fn().mockResolvedValue(true)
+      };
+
+      jest.spyOn(Project, 'findById').mockResolvedValue(mockProject);
+      jest.spyOn(Assignment, 'findOne').mockResolvedValue(null);
+      jest.spyOn(Assignment.prototype, 'save').mockResolvedValue(true);
+      jest.spyOn(Assignment.prototype, 'populate').mockResolvedValue({
+        _id: new mongoose.Types.ObjectId(),
+        projectId: fakeProjId,
+        assignedTo: { _id: managerId, name: 'Alex PM', role: ROLES.PROJECT_MANAGER },
+        roleOnProject: ROLES.PROJECT_MANAGER
+      });
+      jest.spyOn(ActivityLog, 'create').mockResolvedValue(true);
+      jest.spyOn(notificationService, 'createNotification').mockResolvedValue(true);
+
+      const res = await request(app)
+        .post(`/api/v1/projects/${fakeProjId}/assignments`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({
+          assignedTo: managerId,
+          roleOnProject: ROLES.PROJECT_MANAGER
+        });
+
+      expect(res.status).toBe(201);
+      expect(mockProject.status).toBe(PROJECT_STATUSES.ASSIGNED);
+    });
+
+    it('Visualization Artist should be forbidden from assigning team members (RBAC)', async () => {
       const fakeProjId = new mongoose.Types.ObjectId();
 
       const res = await request(app)
         .post(`/api/v1/projects/${fakeProjId}/assignments`)
-        .set('Authorization', `Bearer ${clientToken}`)
+        .set('Authorization', `Bearer ${artistToken}`)
         .send({
-          assignedTo: artistId,
+          assignedTo: unassignedArtistId,
           roleOnProject: ROLES.VISUALIZATION_ARTIST
         });
 
       expect(res.status).toBe(403);
     });
 
-    it('should reject assigning non-staff / client as visualization artist', async () => {
+    it('should reject assigning Firm Owner as visualization artist', async () => {
       const fakeProjId = new mongoose.Types.ObjectId();
       const mockProject = {
         _id: fakeProjId,
-        clientId: new mongoose.Types.ObjectId(clientId)
+        ownerId: new mongoose.Types.ObjectId(ownerId)
       };
       jest.spyOn(Project, 'findById').mockResolvedValue(mockProject);
 
@@ -286,7 +321,7 @@ describe('Archvizon Phase 3 — Team Operations Tests', () => {
         .post(`/api/v1/projects/${fakeProjId}/assignments`)
         .set('Authorization', `Bearer ${managerToken}`)
         .send({
-          assignedTo: clientId // Client cannot be assigned as artist
+          assignedTo: ownerId // Firm Owner cannot be assigned as artist
         });
 
       expect(res.status).toBe(400);
@@ -300,7 +335,7 @@ describe('Archvizon Phase 3 — Team Operations Tests', () => {
       const mockProject = {
         _id: fakeProjId,
         name: 'Marina Bay Penthouse',
-        clientId: { _id: clientId, name: 'Client A' },
+        ownerId: { _id: ownerId, name: 'Firm Owner A' },
         status: PROJECT_STATUSES.ASSIGNED
       };
 
@@ -383,7 +418,7 @@ describe('Archvizon Phase 3 — Team Operations Tests', () => {
       const mockProject = {
         _id: fakeProjId,
         name: 'Marina Bay Penthouse',
-        clientId: { _id: clientId, name: 'Client A' },
+        ownerId: { _id: ownerId, name: 'Firm Owner A' },
         status: PROJECT_STATUSES.ASSIGNED
       };
 

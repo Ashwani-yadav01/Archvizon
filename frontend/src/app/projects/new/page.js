@@ -1,33 +1,51 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { useAuth } from '../../../contexts/AuthContext';
 import {
   ArrowLeft,
-  Building2,
-  Box,
-  Sparkles,
-  Layers,
+  FileCheck2,
   ArrowRight,
   AlertTriangle,
   Loader2,
-  Compass,
-  Check
+  IndianRupee,
+  ShieldCheck
 } from 'lucide-react';
-import { useAuth } from '../../../contexts/AuthContext';
 import projectService from '../../../services/projectService';
 
 export default function NewProjectPage() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { isAuthenticated, isLoading } = useAuth();
 
-  const [template, setTemplate] = useState('EMPTY'); // EMPTY, LIVING_ROOM, STUDIO, STAGING
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      router.push('/login');
+    }
+  }, [isLoading, isAuthenticated, router]);
+
   const [name, setName] = useState('');
+  const [clientName, setClientName] = useState('');
   const [propertyType, setPropertyType] = useState('RESIDENTIAL');
   const [locationCity, setLocationCity] = useState('');
   const [locationCountry, setLocationCountry] = useState('');
+  const [deadline, setDeadline] = useState('');
   const [description, setDescription] = useState('');
+
+  // Original Project Agreement & Scope Baseline
+  const [currency, setCurrency] = useState('INR');
+  const [budget, setBudget] = useState('50000');
+  const [includedRevisionRounds, setIncludedRevisionRounds] = useState('3');
+  const [extraCameraAnglePrice, setExtraCameraAnglePrice] = useState('3000');
+  const [agreedDeliverablesSummary, setAgreedDeliverablesSummary] = useState('');
+  const [majorChangePolicy, setMajorChangePolicy] = useState(
+    'Structural layout modifications, facade redesigns, or additional camera angles outside the agreed list require an approved Change Order before production begins.'
+  );
+  const [scopeRulesText, setScopeRulesText] = useState(
+    'Minor lighting, color, and material tweaks are included within revision rounds.\nAdditional camera angles are billed at the agreed extra angle rate.\nMajor architectural changes after v1 preview trigger a Change Order.'
+  );
+
   const [selectedServices, setSelectedServices] = useState({
     CGI_RENDERING: true,
     VIRTUAL_STAGING: false,
@@ -35,44 +53,6 @@ export default function NewProjectPage() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
-  // Auto-sync services with template
-  React.useEffect(() => {
-    if (template === 'STAGING') {
-      setSelectedServices((prev) => ({ ...prev, VIRTUAL_STAGING: true }));
-    }
-  }, [template]);
-
-  const starterTemplates = [
-    {
-      id: 'EMPTY',
-      title: 'Blank 3D Grid',
-      desc: 'Clean 3D workspace with ground grid & XYZ axes. Ready for custom modeling & architectural construction.',
-      badge: 'Freeform Modeling',
-      icon: Box
-    },
-    {
-      id: 'LIVING_ROOM',
-      title: 'Residential Living Room',
-      desc: 'Pre-laid perimeter walls, hardwood flooring plane, and window openings ready for furniture arrangement.',
-      badge: 'Interior Design',
-      icon: Layers
-    },
-    {
-      id: 'STUDIO',
-      title: 'Modern Studio Suite',
-      desc: 'Enclosed studio apartment layout with partition walls, entrance door opening, and basic ambient lighting.',
-      badge: 'Architectural Layout',
-      icon: Building2
-    },
-    {
-      id: 'STAGING',
-      title: 'Virtual Staging Workspace',
-      desc: 'Configured for uploading empty room photographs to perform AI-driven furnishing & style transformation.',
-      badge: 'Virtual Staging',
-      icon: Sparkles
-    }
-  ];
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -89,7 +69,7 @@ export default function NewProjectPage() {
       if (selectedServices.CGI_RENDERING) {
         services.push({
           serviceType: 'CGI_RENDERING',
-          requirements: { cameraViews: ['INTERIOR'] },
+          requirements: { cameraViews: ['EXTERIOR', 'INTERIOR'] },
           outputSpecifications: { resolution: '4K' }
         });
       }
@@ -103,45 +83,54 @@ export default function NewProjectPage() {
       if (selectedServices.VIRTUAL_WALKTHROUGH) {
         services.push({
           serviceType: 'VIRTUAL_WALKTHROUGH',
-          requirements: { expectedOutputType: 'INTERACTIVE_3D' }
+          requirements: { expectedOutputType: 'VIDEO' }
         });
       }
 
-      // Ensure at least one visualization service is requested
       if (services.length === 0) {
         services.push({
           serviceType: 'CGI_RENDERING',
-          requirements: { cameraViews: ['INTERIOR'] },
+          requirements: { cameraViews: ['EXTERIOR'] },
           outputSpecifications: { resolution: '4K' }
         });
       }
 
+      const scopeRules = scopeRulesText
+        .split('\n')
+        .map((r) => r.trim())
+        .filter(Boolean);
+
       const payload = {
         name: name.trim(),
-        description: description.trim() || `Architectural ${starterTemplates.find((t) => t.id === template)?.title} project.`,
+        description: description.trim() || `Architectural visualization project for ${name.trim()}.`,
         propertyType,
         location: {
           city: locationCity.trim(),
           country: locationCountry.trim()
         },
-        template,
+        ...(deadline ? { deadline } : {}),
+        agreement: {
+          clientName: clientName.trim(),
+          currency,
+          budget: Math.max(0, Number(budget) || 0),
+          includedRevisionRounds: Math.max(0, parseInt(includedRevisionRounds, 10) || 0),
+          extraCameraAnglePrice: Math.max(0, Number(extraCameraAnglePrice) || 0),
+          agreedDeliverablesSummary: agreedDeliverablesSummary.trim(),
+          majorChangePolicy: majorChangePolicy.trim(),
+          scopeRules
+        },
         services
       };
 
       const data = await projectService.createProject(payload);
       if (data?.project?._id) {
-        if (template === 'STAGING') {
-          router.push(`/projects/${data.project._id}?tab=STAGING`);
-        } else {
-          // Direct route to 3D Editor immediately for best Blender-like interactive UX
-          router.push(`/projects/${data.project._id}/editor`);
-        }
+        router.push(`/projects/${data.project._id}`);
       } else {
         router.push('/dashboard');
       }
     } catch (err) {
       console.error('Failed to create project:', err);
-      setError(err.message || 'Failed to create 3D project. Please try again.');
+      setError(err?.response?.data?.message || err.message || 'Failed to create project. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -161,12 +150,14 @@ export default function NewProjectPage() {
 
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-sky-600 flex items-center justify-center text-white shadow-md">
-            <Box className="w-5 h-5" />
+            <FileCheck2 className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Create 3D Architectural Project</h1>
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+              Create Project &amp; Original Agreement
+            </h1>
             <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-              Select a starter template and initialize your browser-based 3D design workspace.
+              Lock in deliverables, budget, included revision rounds, and out-of-scope rules before production starts.
             </p>
           </div>
         </div>
@@ -180,80 +171,43 @@ export default function NewProjectPage() {
       )}
 
       <form onSubmit={handleCreate} className="space-y-8">
-        {/* Step 1: Starter Template Selection */}
-        <div className="space-y-4">
-          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 font-mono">
-            1. Select 3D Starter Template
-          </label>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {starterTemplates.map((t) => {
-              const Icon = t.icon;
-              const isSelected = template === t.id;
-              return (
-                <div
-                  key={t.id}
-                  onClick={() => setTemplate(t.id)}
-                  className={`p-5 rounded-xl border cursor-pointer transition-all flex flex-col justify-between ${
-                    isSelected
-                      ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-500 ring-2 ring-sky-500/50 shadow-lg'
-                      : 'bg-white dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-sm'
-                  }`}
-                >
-                  <div>
-                    <div className="flex justify-between items-start mb-3">
-                      <div
-                        className={`p-2.5 rounded-lg border ${
-                          isSelected
-                            ? 'bg-sky-100 dark:bg-sky-900/60 border-sky-300 dark:border-sky-600 text-sky-700 dark:text-sky-300'
-                            : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        <Icon className="w-5 h-5" />
-                      </div>
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                        {t.badge}
-                      </span>
-                    </div>
-
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">{t.title}</h3>
-                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">{t.desc}</p>
-                  </div>
-
-                  <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800/80 flex items-center justify-between text-xs">
-                    <span className="text-[11px] text-sky-600 dark:text-sky-400 font-mono font-medium">
-                      {isSelected ? 'Selected' : 'Click to select'}
-                    </span>
-                    {isSelected && <Check className="w-4 h-4 text-sky-600 dark:text-sky-400" />}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Step 2: Project Metadata */}
+        {/* Step 1: Project & Client Details */}
         <div className="arch-card p-6 space-y-5">
           <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 font-mono pb-2 border-b border-slate-200 dark:border-slate-800">
-            2. Project Details
+            1. Project &amp; Client Details
           </label>
 
           <div className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                Project Name <span className="text-rose-500 dark:text-rose-400">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., Azure Horizon Luxury Villa"
-                className="arch-input"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Project Name <span className="text-rose-500 dark:text-rose-400">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g., Luxury Apartment, Gorakhpur"
+                  className="arch-input"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Client / Developer Name
+                </label>
+                <input
+                  type="text"
+                  value={clientName}
+                  onChange={(e) => setClientName(e.target.value)}
+                  placeholder="e.g., ABC Developers"
+                  className="arch-input"
+                />
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Property Type</label>
                 <select
@@ -277,7 +231,7 @@ export default function NewProjectPage() {
                     type="text"
                     value={locationCity}
                     onChange={(e) => setLocationCity(e.target.value)}
-                    placeholder="City (e.g. London)"
+                    placeholder="City"
                     className="arch-input text-xs"
                   />
                   <input
@@ -289,28 +243,150 @@ export default function NewProjectPage() {
                   />
                 </div>
               </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Target Deadline</label>
+                <input
+                  type="date"
+                  value={deadline}
+                  onChange={(e) => setDeadline(e.target.value)}
+                  className="arch-input text-xs"
+                />
+              </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Description (Optional)</label>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Project Brief / Notes (Optional)</label>
               <textarea
                 rows={3}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Brief notes about design concept, target styling, materials, or spatial layout..."
+                placeholder="Key architectural highlights, target styling, lighting mood, or CAD references..."
                 className="arch-input text-xs"
               />
             </div>
           </div>
         </div>
 
+        {/* Step 2: Original Project Agreement & Scope Protection */}
+        <div className="arch-card p-6 space-y-5 border border-sky-500/30">
+          <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+            <label className="block text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400 font-mono flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4" />
+              2. Original Project Agreement &amp; Scope Rules
+            </label>
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+              Scope Baseline
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Currency</label>
+              <select
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value)}
+                className="arch-input text-xs"
+              >
+                <option value="INR">INR (₹)</option>
+                <option value="USD">USD ($)</option>
+                <option value="EUR">EUR (€)</option>
+                <option value="GBP">GBP (£)</option>
+                <option value="AED">AED</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1">
+                <IndianRupee className="w-3 h-3 text-emerald-500" />
+                Agreed Budget
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="100"
+                value={budget}
+                onChange={(e) => setBudget(e.target.value)}
+                placeholder="50000"
+                className="arch-input text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                Included Revision Rounds
+              </label>
+              <input
+                type="number"
+                min="0"
+                max="50"
+                value={includedRevisionRounds}
+                onChange={(e) => setIncludedRevisionRounds(e.target.value)}
+                className="arch-input text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                Extra Camera Angle Rate
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="100"
+                value={extraCameraAnglePrice}
+                onChange={(e) => setExtraCameraAnglePrice(e.target.value)}
+                placeholder="3000"
+                className="arch-input text-xs"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+              Agreed Deliverables Summary
+            </label>
+            <input
+              type="text"
+              value={agreedDeliverablesSummary}
+              onChange={(e) => setAgreedDeliverablesSummary(e.target.value)}
+              placeholder="e.g., 5 Exterior Photorealistic Renders (4K) — Front Elevation, Dusk View, Aerial, Courtyard, Lobby"
+              className="arch-input text-xs"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+              Major Change Policy
+            </label>
+            <textarea
+              rows={2}
+              value={majorChangePolicy}
+              onChange={(e) => setMajorChangePolicy(e.target.value)}
+              className="arch-input text-xs"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+              Scope Rules (one per line)
+            </label>
+            <textarea
+              rows={3}
+              value={scopeRulesText}
+              onChange={(e) => setScopeRulesText(e.target.value)}
+              className="arch-input text-xs font-mono"
+            />
+          </div>
+        </div>
+
         {/* Step 3: Visualization Services */}
         <div className="arch-card p-6 space-y-4">
           <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 font-mono pb-2 border-b border-slate-200 dark:border-slate-800">
-            3. Requested Visualization Services
+            3. Requested Visualization Deliverables
           </label>
           <p className="text-xs text-slate-500">
-            Select one or more professional visualization services required for this project.
+            Select the production output categories covered by this project.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -330,9 +406,9 @@ export default function NewProjectPage() {
                 className="mt-1 accent-sky-600 rounded"
               />
               <div className="space-y-1">
-                <span className="text-xs font-semibold block">Architectural CGI</span>
+                <span className="text-xs font-semibold block">Architectural CGI Renders</span>
                 <span className="text-[11px] text-slate-500 block leading-tight">
-                  Photorealistic 3D interior & exterior renderings
+                  Photorealistic interior &amp; exterior still renders
                 </span>
               </div>
             </label>
@@ -353,9 +429,9 @@ export default function NewProjectPage() {
                 className="mt-1 accent-amber-600 rounded"
               />
               <div className="space-y-1">
-                <span className="text-xs font-semibold block">Virtual Staging</span>
+                <span className="text-xs font-semibold block">Manual Virtual Staging</span>
                 <span className="text-[11px] text-slate-500 block leading-tight">
-                  Furnished & styled versions of raw room photographs
+                  Furnished &amp; styled versions of room photographs
                 </span>
               </div>
             </label>
@@ -376,9 +452,9 @@ export default function NewProjectPage() {
                 className="mt-1 accent-emerald-600 rounded"
               />
               <div className="space-y-1">
-                <span className="text-xs font-semibold block">Virtual Walkthrough</span>
+                <span className="text-xs font-semibold block">Walkthrough Video Delivery</span>
                 <span className="text-[11px] text-slate-500 block leading-tight">
-                  Interactive 3D tours, 360° panoramas & walkthrough videos
+                  Rendered architectural walkthrough video deliverables
                 </span>
               </div>
             </label>
@@ -398,11 +474,11 @@ export default function NewProjectPage() {
             {loading ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Initializing 3D Workspace...</span>
+                <span>Creating Project &amp; Agreement...</span>
               </>
             ) : (
               <>
-                <span>Launch 3D Workspace</span>
+                <span>Create Project &amp; Save Agreement</span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}

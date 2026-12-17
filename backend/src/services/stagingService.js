@@ -3,6 +3,7 @@ const path = require('path');
 const mongoose = require('mongoose');
 const StagingJob = require('../models/StagingJob');
 const Project = require('../models/Project');
+const Assignment = require('../models/Assignment');
 const { ROLES } = require('../constants/roles');
 
 // Curated high-resolution staged interior visualizations mapped by room & design style
@@ -66,9 +67,9 @@ const STAGED_CATALOG = {
 
 class StagingService {
   /**
-   * Helper to verify project ownership or staff access
+   * Helper to verify project access and virtual staging execution permissions
    */
-  async _verifyProjectAccess(user, projectId) {
+  async _verifyProjectAccess(user, projectId, requireExecute = false) {
     if (!mongoose.Types.ObjectId.isValid(projectId)) {
       const error = new Error('Invalid project ID format');
       error.statusCode = 400;
@@ -83,10 +84,42 @@ class StagingService {
     }
 
     const userId = (user._id || user.id).toString();
-    const isOwner = project.clientId.toString() === userId;
-    const isStaff = [ROLES.PROJECT_MANAGER, ROLES.ADMIN, ROLES.VISUALIZATION_ARTIST].includes(user.role);
 
-    if (!isOwner && !isStaff) {
+    if (requireExecute) {
+      if (user.role === ROLES.ADMIN) {
+        return project;
+      }
+      if (user.role !== ROLES.VISUALIZATION_ARTIST) {
+        const error = new Error('Access denied: Only assigned Visualization Artists can execute virtual staging');
+        error.statusCode = 403;
+        throw error;
+      }
+      const isAssigned = await Assignment.exists({ projectId: project._id, assignedTo: userId });
+      if (!isAssigned) {
+        const error = new Error('Access denied: You must be assigned to this project to run virtual staging');
+        error.statusCode = 403;
+        throw error;
+      }
+      return project;
+    }
+
+    const isOwner = project.ownerId.toString() === userId;
+    const isSameOrg = Boolean(
+      user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString()
+    );
+    const isStaff = [ROLES.PROJECT_MANAGER, ROLES.ADMIN].includes(user.role);
+
+    if (user.role === ROLES.VISUALIZATION_ARTIST) {
+      const isAssigned = await Assignment.exists({ projectId: project._id, assignedTo: userId });
+      if (!isAssigned) {
+        const error = new Error('Access denied: You are not assigned to this project');
+        error.statusCode = 403;
+        throw error;
+      }
+      return project;
+    }
+
+    if (!isOwner && !isSameOrg && !isStaff) {
       const error = new Error('Access denied: You do not have permission to access this project');
       error.statusCode = 403;
       throw error;
@@ -96,10 +129,10 @@ class StagingService {
   }
 
   /**
-   * Initialize a new Virtual Staging job
+   * Initialize a new Virtual Staging job (Visualization Artist / Admin only)
    */
   async createStagingJob(user, projectId, data, file) {
-    const project = await this._verifyProjectAccess(user, projectId);
+    const project = await this._verifyProjectAccess(user, projectId, true);
 
     let originalImageUrl = data.originalImageUrl;
     if (file) {

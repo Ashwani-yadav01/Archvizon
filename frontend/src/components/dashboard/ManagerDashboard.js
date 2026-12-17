@@ -15,7 +15,8 @@ import {
   Building,
   Calendar,
   CheckCircle2,
-  RefreshCw
+  RefreshCw,
+  Plus
 } from 'lucide-react';
 import StatusBadge from '../common/StatusBadge';
 import projectService from '../../services/projectService';
@@ -77,7 +78,7 @@ export default function ManagerDashboard({ user }) {
   const underReviewCount = projects.filter((p) => p.status === 'UNDER_REVIEW').length;
   const awaitingInfoCount = projects.filter((p) => p.status === 'AWAITING_INFORMATION').length;
   const inProductionCount = projects.filter((p) => ['ASSIGNED', 'IN_PROGRESS', 'INTERNAL_REVIEW'].includes(p.status)).length;
-  const clientReviewCount = projects.filter((p) => ['CLIENT_REVIEW', 'REVISION_REQUESTED'].includes(p.status)).length;
+  const ownerReviewCount = projects.filter((p) => ['OWNER_REVIEW', 'REVISION_REQUESTED'].includes(p.status)).length;
   const completedCount = projects.filter((p) => ['APPROVED', 'COMPLETED'].includes(p.status)).length;
 
   // Filter triage items: SUBMITTED or UNDER_REVIEW
@@ -91,8 +92,8 @@ export default function ManagerDashboard({ user }) {
       const q = search.toLowerCase();
       const matchName = p.name?.toLowerCase().includes(q);
       const matchCode = p.projectCode?.toLowerCase().includes(q);
-      const matchClient = p.clientId?.name?.toLowerCase().includes(q);
-      if (!matchName && !matchCode && !matchClient) return false;
+      const matchOwner = p.ownerId?.name?.toLowerCase().includes(q);
+      if (!matchName && !matchCode && !matchOwner) return false;
     }
     return true;
   });
@@ -111,15 +112,25 @@ export default function ManagerDashboard({ user }) {
           </p>
         </div>
 
-        <button
-          onClick={fetchProjects}
-          disabled={loading}
-          className="arch-btn-secondary text-xs flex items-center gap-1.5 py-2 px-3"
-          title="Refresh project list"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh Data
-        </button>
+        <div className="flex items-center gap-2.5">
+          <button
+            onClick={fetchProjects}
+            disabled={loading}
+            className="arch-btn-secondary text-xs flex items-center gap-1.5 py-2 px-3"
+            title="Refresh project list"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh Data
+          </button>
+
+          <Link
+            href="/projects/new"
+            className="arch-button-primary text-xs flex items-center gap-1.5 py-2 px-3.5"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>New Project &amp; Agreement</span>
+          </Link>
+        </div>
       </div>
 
       {/* Primary Section Tabs */}
@@ -188,7 +199,7 @@ export default function ManagerDashboard({ user }) {
         <div className="arch-card p-4">
           <p className="text-[10px] text-slate-400 uppercase tracking-wider font-mono">Awaiting Info</p>
           <p className="text-2xl font-bold text-amber-400 mt-1">{awaitingInfoCount}</p>
-          <p className="text-[10px] text-slate-500 mt-2">Client clarification</p>
+          <p className="text-[10px] text-slate-500 mt-2">Owner clarification</p>
         </div>
 
         <div className="arch-card p-4">
@@ -198,8 +209,8 @@ export default function ManagerDashboard({ user }) {
         </div>
 
         <div className="arch-card p-4">
-          <p className="text-[10px] text-slate-400 uppercase tracking-wider font-mono">Client Review</p>
-          <p className="text-2xl font-bold text-cyan-400 mt-1">{clientReviewCount}</p>
+          <p className="text-[10px] text-slate-400 uppercase tracking-wider font-mono">Owner Review</p>
+          <p className="text-2xl font-bold text-cyan-400 mt-1">{ownerReviewCount}</p>
           <p className="text-[10px] text-slate-500 mt-2">Pending feedback</p>
         </div>
 
@@ -230,7 +241,7 @@ export default function ManagerDashboard({ user }) {
             </div>
             <h3 className="text-sm font-semibold text-white">Triage Queue Clean</h3>
             <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
-              All submitted client briefs have been reviewed and allocated to production.
+              All submitted firm briefs have been reviewed and allocated to production.
             </p>
           </div>
         ) : (
@@ -248,7 +259,7 @@ export default function ManagerDashboard({ user }) {
                       </span>
                       <StatusBadge status={p.status} />
                       <span className="text-[11px] text-slate-400 font-mono">
-                        Client: <strong className="text-slate-200">{p.clientId?.name || 'Client'}</strong> ({p.clientId?.email})
+                        Owner: <strong className="text-slate-200">{p.ownerId?.name || 'Firm Owner'}</strong> ({p.ownerId?.email})
                       </span>
                     </div>
                     <h3 className="text-base font-bold text-white hover:text-sky-300 transition">
@@ -333,7 +344,7 @@ export default function ManagerDashboard({ user }) {
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input
                 type="text"
-                placeholder="Search projects or clients..."
+                placeholder="Search projects or owners..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="arch-input pl-9 text-xs py-1.5 w-60"
@@ -351,7 +362,7 @@ export default function ManagerDashboard({ user }) {
               <option value="AWAITING_INFORMATION">Awaiting Info</option>
               <option value="ASSIGNED">Assigned</option>
               <option value="IN_PROGRESS">In Production</option>
-              <option value="CLIENT_REVIEW">Client Review</option>
+              <option value="OWNER_REVIEW">Owner Review</option>
               <option value="COMPLETED">Completed</option>
             </select>
 
@@ -393,7 +404,7 @@ export default function ManagerDashboard({ user }) {
                     </span>
                     <StatusBadge status={project.status} />
                     <span className="text-xs text-slate-400">
-                      Client: <span className="text-slate-200 font-medium">{project.clientId?.name || 'Client'}</span>
+                      Owner: <span className="text-slate-200 font-medium">{project.ownerId?.name || 'Firm Owner'}</span>
                     </span>
                   </div>
                   <h4 className="text-sm font-semibold text-white">
@@ -401,12 +412,20 @@ export default function ManagerDashboard({ user }) {
                       {project.name}
                     </Link>
                   </h4>
-                  <p className="text-[11px] text-slate-400 flex items-center gap-3">
+                  <p className="text-[11px] text-slate-400 flex items-center gap-3 flex-wrap">
                     <span>{project.propertyType?.replace(/_/g, ' ')}</span>
                     <span>&bull;</span>
                     <span>Deadline: {project.deadline ? new Date(project.deadline).toLocaleDateString() : 'Flexible'}</span>
                     <span>&bull;</span>
                     <span>Services: {project.services?.length || 0}</span>
+                    {project.agreement?.budget > 0 && (
+                      <>
+                        <span>&bull;</span>
+                        <span className="text-emerald-400 font-mono">
+                          Budget: {project.agreement.currency || 'INR'} {Number(project.agreement.budget).toLocaleString('en-IN')} ({project.agreement.includedRevisionRounds ?? 2} rounds)
+                        </span>
+                      </>
+                    )}
                   </p>
                 </div>
 

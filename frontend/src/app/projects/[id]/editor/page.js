@@ -527,6 +527,24 @@ export default function EditorPage() {
     );
   }
 
+  if (user && user.role !== 'VISUALIZATION_ARTIST' && user.role !== 'ADMIN') {
+    return (
+      <div className="h-screen w-screen flex flex-col items-center justify-center bg-slate-950 p-4">
+        <div className="max-w-md w-full arch-card p-8 text-center space-y-4 border-amber-900/60">
+          <AlertTriangle className="w-8 h-8 text-amber-400 mx-auto" />
+          <h2 className="text-base font-bold text-white">Visualization Artist Access Only</h2>
+          <p className="text-xs text-slate-300">
+            The 3D Modeling Editor is restricted to assigned Visualization Artists. You can review deliverables, submit requests, and approve outputs from the project portal.
+          </p>
+          <Link href={`/projects/${projectId}`} className="arch-button-primary inline-flex items-center gap-2 text-xs">
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Project Portal</span>
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   if (error && !project) {
     return (
       <div className="h-screen w-screen flex flex-col items-center justify-center bg-slate-950 p-4">

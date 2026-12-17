@@ -3,14 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   BarChart3,
-  TrendingUp,
-  Clock,
-  CheckCircle2,
   AlertTriangle,
-  Layers,
-  Users,
-  Calendar,
-  Sparkles,
   RefreshCw,
   Camera,
   Sofa,
@@ -127,7 +120,7 @@ export default function AnalyticsDashboard({ currentUser }) {
               <span className="text-2xl font-bold text-emerald-400">{overview.approvalRate}%</span>
               <span className="text-xs font-mono text-slate-400">{overview.approvedDeliverables}/{overview.totalDeliverables}</span>
             </div>
-            <p className="text-[10px] text-slate-500">Client satisfaction on first or second iteration</p>
+            <p className="text-[10px] text-slate-500">Firm Owner satisfaction on first or second iteration</p>
           </div>
 
           <div className="arch-card p-4 space-y-1 border-l-4 border-l-amber-500">
@@ -136,7 +129,7 @@ export default function AnalyticsDashboard({ currentUser }) {
               <span className="text-2xl font-bold text-amber-400">{overview.totalRevisions}</span>
               <span className="text-xs font-mono text-slate-400">Iterations</span>
             </div>
-            <p className="text-[10px] text-slate-500">Tracked client change requests addressed</p>
+            <p className="text-[10px] text-slate-500">Tracked change requests addressed</p>
           </div>
 
           <div className="arch-card p-4 space-y-1 border-l-4 border-l-purple-500">
@@ -194,7 +187,7 @@ export default function AnalyticsDashboard({ currentUser }) {
             {risks.blockedCount > 0 && (
               <div className="p-3 rounded-xl bg-slate-900/80 border border-sky-900/60">
                 <span className="text-sky-400 font-mono font-bold block mb-1">
-                  Awaiting Client Info ({risks.blockedCount})
+                  Awaiting Owner Info ({risks.blockedCount})
                 </span>
                 <div className="space-y-1 max-h-24 overflow-y-auto">
                   {risks.blockedProjects.map((p) => (
@@ -219,7 +212,7 @@ export default function AnalyticsDashboard({ currentUser }) {
             </h3>
             <div className="space-y-2 text-xs">
               {Object.entries(distribution).map(([statusKey, count]) => {
-                if (count === 0 && !['IN_PROGRESS', 'CLIENT_REVIEW', 'COMPLETED'].includes(statusKey)) return null;
+                if (count === 0 && !['IN_PROGRESS', 'OWNER_REVIEW', 'COMPLETED'].includes(statusKey)) return null;
                 const total = overview?.totalProjects || 1;
                 const pct = Math.round((count / total) * 100);
 
@@ -236,7 +229,7 @@ export default function AnalyticsDashboard({ currentUser }) {
                             ? 'bg-emerald-500'
                             : statusKey === 'IN_PROGRESS'
                             ? 'bg-sky-500'
-                            : statusKey === 'CLIENT_REVIEW'
+                            : statusKey === 'OWNER_REVIEW'
                             ? 'bg-amber-500'
                             : 'bg-slate-600'
                         }`}
@@ -285,15 +278,15 @@ export default function AnalyticsDashboard({ currentUser }) {
 
               <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-lg bg-emerald-950 text-emerald-400">
+                  <div className="p-2 rounded-lg bg-purple-950 text-purple-400">
                     <Video className="w-4 h-4" />
                   </div>
                   <div>
                     <span className="font-semibold text-white block">Virtual Walkthroughs</span>
-                    <span className="text-[11px] text-slate-400">Cinematic videos & 360° interactive scenes</span>
+                    <span className="text-[11px] text-slate-400">Walkthrough videos & interactive 360° tours</span>
                   </div>
                 </div>
-                <span className="text-lg font-bold text-emerald-400 font-mono">{services.VIRTUAL_WALKTHROUGH}</span>
+                <span className="text-lg font-bold text-purple-400 font-mono">{services.VIRTUAL_WALKTHROUGH || 0}</span>
               </div>
             </div>
           </div>

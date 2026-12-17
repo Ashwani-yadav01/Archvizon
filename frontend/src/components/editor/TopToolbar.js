@@ -13,16 +13,9 @@ import {
   Scaling,
   Magnet,
   Globe,
-  Box,
-  Layers,
-  Sparkles,
-  Camera,
-  Compass,
   Download,
   Loader2,
-  Check,
-  Eye,
-  Sliders
+  Check
 } from 'lucide-react';
 
 export default function TopToolbar({

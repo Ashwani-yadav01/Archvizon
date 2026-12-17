@@ -1,12 +1,18 @@
 const User = require('../models/User');
 const { ALL_ROLES } = require('../constants/roles');
 const { escapeRegex } = require('../utils/regex');
+const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
 
 class UserService {
-  async listUsers({ page = 1, limit = 20, role, search } = {}) {
+  async listUsers({ page = 1, limit = 20, role, search, organizationId, workspaceId } = {}) {
     const query = {};
     if (role) {
       query.role = role;
+    }
+    if (workspaceId) {
+      query.workspaceId = workspaceId;
+    } else if (organizationId) {
+      query.organizationId = organizationId;
     }
     if (search && search.trim()) {
       const escaped = escapeRegex(search.trim());
@@ -35,21 +41,34 @@ class UserService {
     };
   }
 
-  async getUserById(id) {
+  async getUserById(id, actor = null) {
     const user = await User.findById(id);
     if (!user) {
       const error = new Error('User not found');
       error.statusCode = 404;
       throw error;
     }
+    if (actor) {
+      assertWorkspaceAccess(actor, user, 'user');
+    }
     return user;
   }
 
-  async updateUserRole(id, newRole) {
+  async updateUserRole(id, newRole, actor = null) {
     if (!ALL_ROLES.includes(newRole)) {
       const error = new Error('Invalid user role specified');
       error.statusCode = 400;
       throw error;
+    }
+
+    if (actor) {
+      const target = await User.findById(id);
+      if (!target) {
+        const error = new Error('User not found');
+        error.statusCode = 404;
+        throw error;
+      }
+      assertWorkspaceAccess(actor, target, 'user');
     }
 
     const user = await User.findByIdAndUpdate(
@@ -65,12 +84,22 @@ class UserService {
     return user;
   }
 
-  async updateUserStatus(id, newStatus) {
+  async updateUserStatus(id, newStatus, actor = null) {
     const validStatuses = ['ACTIVE', 'SUSPENDED', 'PENDING'];
     if (!validStatuses.includes(newStatus)) {
       const error = new Error('Invalid account status. Must be ACTIVE, SUSPENDED, or PENDING');
       error.statusCode = 400;
       throw error;
+    }
+
+    if (actor) {
+      const target = await User.findById(id);
+      if (!target) {
+        const error = new Error('User not found');
+        error.statusCode = 404;
+        throw error;
+      }
+      assertWorkspaceAccess(actor, target, 'user');
     }
 
     const user = await User.findByIdAndUpdate(

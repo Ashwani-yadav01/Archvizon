@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Box, Layers, Globe, Magnet } from 'lucide-react';
+import { Box, Globe, Magnet } from 'lucide-react';
 
 export default function StatusBar({
   objectsCount = 0,

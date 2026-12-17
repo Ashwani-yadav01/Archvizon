@@ -5,13 +5,24 @@ const activityLogSchema = new mongoose.Schema(
     actorId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
-      required: true,
+      default: null,
       index: true
+    },
+    actorName: {
+      type: String,
+      trim: true,
+      default: ''
     },
     projectId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Project',
       required: true,
+      index: true
+    },
+    workspaceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Workspace',
+      default: null,
       index: true
     },
     action: {
@@ -20,7 +31,7 @@ const activityLogSchema = new mongoose.Schema(
     },
     entityType: {
       type: String,
-      enum: ['PROJECT', 'DELIVERABLE', 'REVISION', 'ASSIGNMENT', 'ASSET', 'COMMENT'],
+      enum: ['PROJECT', 'DELIVERABLE', 'REVISION', 'ASSIGNMENT', 'ASSET', 'COMMENT', 'CHANGE_ORDER'],
       required: true
     },
     entityId: {

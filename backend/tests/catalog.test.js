@@ -9,7 +9,7 @@ const { signToken } = require('../src/utils/token');
 
 describe('Archvizon Phase 3 — Architectural & Interior Catalog Tests', () => {
   const userId = new mongoose.Types.ObjectId().toString();
-  const token = signToken({ userId, email: 'designer@test.com', role: ROLES.CLIENT });
+  const token = signToken({ userId, email: 'designer@test.com', role: ROLES.FIRM_OWNER });
 
   beforeAll(async () => {
     await connectDB();
@@ -19,7 +19,7 @@ describe('Archvizon Phase 3 — Architectural & Interior Catalog Tests', () => {
         id: id ? id.toString() : '',
         name: 'Designer User',
         email: 'designer@test.com',
-        role: ROLES.CLIENT,
+        role: ROLES.FIRM_OWNER,
         accountStatus: 'ACTIVE'
       })
     );

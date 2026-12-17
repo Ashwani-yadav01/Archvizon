@@ -3,7 +3,7 @@
 import React, { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../contexts/AuthContext';
-import ClientDashboard from '../../components/dashboard/ClientDashboard';
+import FirmDashboard from '../../components/dashboard/FirmDashboard';
 import ArtistDashboard from '../../components/dashboard/ArtistDashboard';
 import ManagerDashboard from '../../components/dashboard/ManagerDashboard';
 import AdminDashboard from '../../components/dashboard/AdminDashboard';
@@ -37,7 +37,7 @@ export default function DashboardPage() {
       {user.role === 'ADMIN' && <AdminDashboard user={user} />}
       {user.role === 'PROJECT_MANAGER' && <ManagerDashboard user={user} />}
       {user.role === 'VISUALIZATION_ARTIST' && <ArtistDashboard user={user} />}
-      {user.role === 'CLIENT' && <ClientDashboard user={user} />}
+      {user.role === 'FIRM_OWNER' && <FirmDashboard user={user} />}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { History, Download, Eye, UploadCloud, ChevronRight, X, Clock, User, CheckCircle2 } from 'lucide-react';
+import { History, Download, Eye, UploadCloud, X, Clock, User } from 'lucide-react';
 import StatusBadge from '../common/StatusBadge';
 import deliverableService from '../../services/deliverableService';
 import DeliverablePreviewModal from './DeliverablePreviewModal';

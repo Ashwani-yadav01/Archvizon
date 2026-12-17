@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { X, CheckCircle2, AlertTriangle, Box, Video, Globe, FileCode, Layers } from 'lucide-react';
+import { X, CheckCircle2, AlertTriangle, Box, Video, Globe, Layers } from 'lucide-react';
 
 export default function FormatLimitationsModal({ isOpen, onClose }) {
   if (!isOpen) return null;

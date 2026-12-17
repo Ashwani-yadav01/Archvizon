@@ -101,7 +101,7 @@ export default function LoginPage() {
           </div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Sign in to Archvizon</h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-2">
-            Access your architectural 3D modeling, rendering & virtual staging workspace
+            Access your studio workspace for agreements, client review links, pinned revisions, and change orders
           </p>
         </div>
 

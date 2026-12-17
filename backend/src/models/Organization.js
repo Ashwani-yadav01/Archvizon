@@ -36,6 +36,12 @@ const organizationSchema = new mongoose.Schema(
       required: [true, 'Owner ID is required'],
       index: true
     },
+    workspaceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Workspace',
+      default: null,
+      index: true
+    },
     memberIds: [
       {
         type: mongoose.Schema.Types.ObjectId,

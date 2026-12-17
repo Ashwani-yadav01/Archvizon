@@ -33,4 +33,6 @@ coverage/
 backend/uploads/
 uploads/
 
+docs
+scripts
 AGENTS.md

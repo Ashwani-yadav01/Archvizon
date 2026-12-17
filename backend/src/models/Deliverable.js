@@ -8,6 +8,12 @@ const deliverableSchema = new mongoose.Schema(
       required: [true, 'Project ID is required'],
       index: true
     },
+    workspaceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Workspace',
+      default: null,
+      index: true
+    },
     serviceRequestId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'ServiceRequest'
@@ -63,13 +69,18 @@ const deliverableSchema = new mongoose.Schema(
     },
     reviewStatus: {
       type: String,
-      enum: ['PENDING_INTERNAL_REVIEW', 'READY_FOR_CLIENT', 'REVISION_REQUESTED', 'APPROVED'],
+      enum: ['PENDING_INTERNAL_REVIEW', 'READY_FOR_OWNER', 'REVISION_REQUESTED', 'APPROVED'],
       default: 'PENDING_INTERNAL_REVIEW',
       index: true
     },
     approvedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User'
+    },
+    approvedByName: {
+      type: String,
+      trim: true,
+      default: ''
     },
     approvedAt: {
       type: Date

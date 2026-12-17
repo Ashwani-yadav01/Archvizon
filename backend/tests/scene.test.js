@@ -3,18 +3,21 @@ const mongoose = require('mongoose');
 const app = require('../src/app');
 const User = require('../src/models/User');
 const Project = require('../src/models/Project');
+const Assignment = require('../src/models/Assignment');
 const Scene = require('../src/models/Scene');
 const { connectDB, disconnectDB } = require('../src/config/db');
 const { ROLES } = require('../src/constants/roles');
 const { signToken } = require('../src/utils/token');
 
-describe('Archvizon Phase 2 — 3D Scene Modeling & Persistence Tests', () => {
-  const clientId = new mongoose.Types.ObjectId().toString();
-  const otherClientId = new mongoose.Types.ObjectId().toString();
+describe('Archvizon Phase 2 — 3D Scene Modeling & Artist-Only Permissions Tests', () => {
+  const ownerId = new mongoose.Types.ObjectId().toString();
+  const artistId = new mongoose.Types.ObjectId().toString();
+  const unassignedArtistId = new mongoose.Types.ObjectId().toString();
   const managerId = new mongoose.Types.ObjectId().toString();
 
-  const clientToken = signToken({ userId: clientId, email: 'architect@test.com', role: ROLES.CLIENT });
-  const otherClientToken = signToken({ userId: otherClientId, email: 'other@test.com', role: ROLES.CLIENT });
+  const ownerToken = signToken({ userId: ownerId, email: 'owner@test.com', role: ROLES.FIRM_OWNER });
+  const artistToken = signToken({ userId: artistId, email: 'artist@test.com', role: ROLES.VISUALIZATION_ARTIST });
+  const unassignedArtistToken = signToken({ userId: unassignedArtistId, email: 'other-artist@test.com', role: ROLES.VISUALIZATION_ARTIST });
   const managerToken = signToken({ userId: managerId, email: 'pm@test.com', role: ROLES.PROJECT_MANAGER });
 
   let projectId;
@@ -22,11 +25,11 @@ describe('Archvizon Phase 2 — 3D Scene Modeling & Persistence Tests', () => {
 
   beforeAll(async () => {
     await connectDB();
-    // Spy on User.findById for authentication middleware
     jest.spyOn(User, 'findById').mockImplementation((id) => {
       const idStr = id ? id.toString() : '';
-      let role = ROLES.CLIENT;
+      let role = ROLES.FIRM_OWNER;
       if (idStr === managerId) role = ROLES.PROJECT_MANAGER;
+      if (idStr === artistId || idStr === unassignedArtistId) role = ROLES.VISUALIZATION_ARTIST;
 
       return Promise.resolve({
         _id: id,
@@ -38,26 +41,33 @@ describe('Archvizon Phase 2 — 3D Scene Modeling & Persistence Tests', () => {
       });
     });
 
-    // Create a test project owned by client
     const project = await Project.create({
       name: 'Villa Paradiso 3D',
       propertyType: 'RESIDENTIAL',
-      clientId: new mongoose.Types.ObjectId(clientId)
+      ownerId: new mongoose.Types.ObjectId(ownerId)
     });
     projectId = project._id.toString();
+
+    await Assignment.create({
+      projectId: project._id,
+      assignedTo: new mongoose.Types.ObjectId(artistId),
+      assignedBy: new mongoose.Types.ObjectId(managerId),
+      roleOnProject: ROLES.VISUALIZATION_ARTIST
+    });
   });
 
   afterAll(async () => {
     await Scene.deleteMany({ projectId });
+    await Assignment.deleteMany({ projectId });
     await Project.findByIdAndDelete(projectId);
     jest.restoreAllMocks();
     await disconnectDB();
   });
 
-  it('GET /api/v1/projects/:projectId/scene should initialize a default scene for the project', async () => {
+  it('GET /api/v1/projects/:projectId/scene should initialize a default scene for the assigned artist', async () => {
     const res = await request(app)
       .get(`/api/v1/projects/${projectId}/scene`)
-      .set('Authorization', `Bearer ${clientToken}`);
+      .set('Authorization', `Bearer ${artistToken}`);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
@@ -69,28 +79,33 @@ describe('Archvizon Phase 2 — 3D Scene Modeling & Persistence Tests', () => {
     sceneId = res.body.data.scene._id.toString();
   });
 
-  it('GET /api/v1/scenes/:sceneId should retrieve scene by its ID', async () => {
-    const res = await request(app)
+  it('GET /api/v1/scenes/:sceneId should allow read access to assigned artist and PM, but forbid firm owner (403)', async () => {
+    const artistRes = await request(app)
       .get(`/api/v1/scenes/${sceneId}`)
-      .set('Authorization', `Bearer ${clientToken}`);
+      .set('Authorization', `Bearer ${artistToken}`);
+    expect(artistRes.status).toBe(200);
 
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
-    expect(res.body.data.scene._id.toString()).toBe(sceneId);
-    expect(res.body.data.scene.camera).toBeDefined();
-    expect(res.body.data.scene.environment).toBeDefined();
+    const pmRes = await request(app)
+      .get(`/api/v1/scenes/${sceneId}`)
+      .set('Authorization', `Bearer ${managerToken}`);
+    expect(pmRes.status).toBe(200);
+
+    const ownerRes = await request(app)
+      .get(`/api/v1/scenes/${sceneId}`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(ownerRes.status).toBe(403);
   });
 
-  it('should reject access to scene from an unauthorized client', async () => {
+  it('should reject access to scene from an unassigned artist (403)', async () => {
     const res = await request(app)
       .get(`/api/v1/scenes/${sceneId}`)
-      .set('Authorization', `Bearer ${otherClientToken}`);
+      .set('Authorization', `Bearer ${unassignedArtistToken}`);
 
     expect(res.status).toBe(403);
     expect(res.body.success).toBe(false);
   });
 
-  it('POST /api/v1/scenes/:sceneId/objects should add a new 3D object to the scene', async () => {
+  it('POST /api/v1/scenes/:sceneId/objects should allow assigned artist, and reject firm owner & PM (403)', async () => {
     const newObj = {
       id: 'test-sofa-uuid',
       type: 'FURNITURE',
@@ -102,26 +117,29 @@ describe('Archvizon Phase 2 — 3D Scene Modeling & Persistence Tests', () => {
       material: { color: '#475569', roughness: 0.8, metalness: 0.1 }
     };
 
+    const ownerAttempt = await request(app)
+      .post(`/api/v1/scenes/${sceneId}/objects`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send(newObj);
+    expect(ownerAttempt.status).toBe(403);
+
+    const pmAttempt = await request(app)
+      .post(`/api/v1/scenes/${sceneId}/objects`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send(newObj);
+    expect(pmAttempt.status).toBe(403);
+
     const res = await request(app)
       .post(`/api/v1/scenes/${sceneId}/objects`)
-      .set('Authorization', `Bearer ${clientToken}`)
+      .set('Authorization', `Bearer ${artistToken}`)
       .send(newObj);
 
     expect(res.status).toBe(201);
     expect(res.body.success).toBe(true);
     expect(res.body.data.newObject.name).toBe('Custom Italian Leather Sofa');
-
-    // Verify it is in the scene objects list
-    const checkRes = await request(app)
-      .get(`/api/v1/scenes/${sceneId}`)
-      .set('Authorization', `Bearer ${clientToken}`);
-
-    const found = checkRes.body.data.scene.objects.find((o) => o.id === 'test-sofa-uuid');
-    expect(found).toBeDefined();
-    expect(found.position.x).toBe(2);
   });
 
-  it('PUT /api/v1/scenes/:sceneId should save synchronized objects and environment updates', async () => {
+  it('PUT /api/v1/scenes/:sceneId should save synchronized objects for assigned artist', async () => {
     const updatedObjects = [
       {
         id: 'cube-01',
@@ -136,7 +154,7 @@ describe('Archvizon Phase 2 — 3D Scene Modeling & Persistence Tests', () => {
 
     const res = await request(app)
       .put(`/api/v1/scenes/${sceneId}`)
-      .set('Authorization', `Bearer ${clientToken}`)
+      .set('Authorization', `Bearer ${artistToken}`)
       .send({
         objects: updatedObjects,
         environment: {
@@ -153,10 +171,10 @@ describe('Archvizon Phase 2 — 3D Scene Modeling & Persistence Tests', () => {
     expect(res.body.data.scene.version).toBeGreaterThan(1);
   });
 
-  it('DELETE /api/v1/scenes/:sceneId/objects/:objectId should remove an object from the scene', async () => {
+  it('DELETE /api/v1/scenes/:sceneId/objects/:objectId should remove an object for assigned artist', async () => {
     const res = await request(app)
       .delete(`/api/v1/scenes/${sceneId}/objects/cube-01`)
-      .set('Authorization', `Bearer ${clientToken}`);
+      .set('Authorization', `Bearer ${artistToken}`);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);

@@ -7,14 +7,10 @@ import { TransformControls } from 'three/examples/jsm/controls/TransformControls
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import {
   Box,
-  Layers,
-  Sparkles,
   Maximize2,
   Minimize2,
-  Eye,
   Camera,
   RotateCcw,
-  Sun,
   Grid
 } from 'lucide-react';
 

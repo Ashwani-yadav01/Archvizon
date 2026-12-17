@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const mongoose = require('mongoose');
 const Project = require('../models/Project');
 const ServiceRequest = require('../models/ServiceRequest');
@@ -6,19 +7,79 @@ const ActivityLog = require('../models/ActivityLog');
 const Assignment = require('../models/Assignment');
 const Deliverable = require('../models/Deliverable');
 const RevisionRequest = require('../models/RevisionRequest');
+const ChangeOrder = require('../models/ChangeOrder');
 const Comment = require('../models/Comment');
 const notificationService = require('./notificationService');
 const { PROJECT_STATUSES, isValidTransition } = require('../constants/projectStatuses');
 const { ROLES } = require('../constants/roles');
 const storageService = require('./storageService');
+const emailService = require('./emailService');
+const config = require('../config/env');
 const { escapeRegex } = require('../utils/regex');
+const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
+const { computeCommercialSummary } = require('../utils/commercialSummary');
 
 class ProjectService {
+  _normalizeAgreement(rawAgreement, existingAgreement = null) {
+    const base = existingAgreement && typeof existingAgreement.toObject === 'function'
+      ? existingAgreement.toObject()
+      : (existingAgreement || {});
+
+    if (!rawAgreement || typeof rawAgreement !== 'object') {
+      return Object.keys(base).length > 0 ? base : undefined;
+    }
+
+    let scopeRules = base.scopeRules || [];
+    if (Array.isArray(rawAgreement.scopeRules)) {
+      scopeRules = rawAgreement.scopeRules.map((r) => String(r).trim()).filter(Boolean);
+    } else if (typeof rawAgreement.scopeRules === 'string') {
+      scopeRules = rawAgreement.scopeRules
+        .split('\n')
+        .map((r) => r.trim())
+        .filter(Boolean);
+    }
+
+    const budget = rawAgreement.budget !== undefined && rawAgreement.budget !== ''
+      ? Math.max(0, Number(rawAgreement.budget) || 0)
+      : (base.budget ?? 0);
+
+    const agreedDeliverablesSummary = rawAgreement.agreedDeliverablesSummary !== undefined
+      ? String(rawAgreement.agreedDeliverablesSummary).trim()
+      : (base.agreedDeliverablesSummary || '');
+
+    return {
+      budget,
+      currency: rawAgreement.currency
+        ? String(rawAgreement.currency).toUpperCase().trim()
+        : (base.currency || 'INR'),
+      agreedDeliverablesSummary,
+      includedRevisionRounds: rawAgreement.includedRevisionRounds !== undefined && rawAgreement.includedRevisionRounds !== ''
+        ? Math.max(0, parseInt(rawAgreement.includedRevisionRounds, 10) || 0)
+        : (base.includedRevisionRounds ?? 2),
+      extraCameraAnglePrice: rawAgreement.extraCameraAnglePrice !== undefined && rawAgreement.extraCameraAnglePrice !== ''
+        ? Math.max(0, Number(rawAgreement.extraCameraAnglePrice) || 0)
+        : (base.extraCameraAnglePrice ?? 0),
+      majorChangePolicy: rawAgreement.majorChangePolicy !== undefined
+        ? String(rawAgreement.majorChangePolicy).trim()
+        : (base.majorChangePolicy || ''),
+      scopeRules,
+      clientName: rawAgreement.clientName !== undefined
+        ? String(rawAgreement.clientName).trim()
+        : (base.clientName || ''),
+      agreedAt: rawAgreement.agreedAt !== undefined
+        ? (rawAgreement.agreedAt ? new Date(rawAgreement.agreedAt) : null)
+        : (base.agreedAt || (budget > 0 || agreedDeliverablesSummary ? new Date() : null))
+    };
+  }
+
   /**
    * Create a new project (default status: DRAFT)
    */
   async createProject(user, projectData) {
-    const { name, description, propertyType, location, deadline, services, metadata, template } = projectData;
+    const { name, description, propertyType, location, deadline, services, metadata, template, agreement } = projectData;
+
+    const normalizedAgreement = this._normalizeAgreement(agreement);
+    const workspaceId = user.workspaceId || null;
 
     const project = new Project({
       name,
@@ -26,8 +87,10 @@ class ProjectService {
       propertyType: propertyType || 'RESIDENTIAL',
       location: location || {},
       deadline: deadline || null,
-      clientId: user._id || user.id,
+      ownerId: user._id || user.id,
       organizationId: user.organizationId || null,
+      workspaceId,
+      ...(normalizedAgreement ? { agreement: normalizedAgreement } : {}),
       status: PROJECT_STATUSES.DRAFT,
       metadata: metadata || {}
     });
@@ -76,6 +139,7 @@ class ProjectService {
     await ActivityLog.create({
       actorId: user._id || user.id,
       projectId: project._id,
+      workspaceId,
       action: 'PROJECT_CREATED',
       entityType: 'PROJECT',
       entityId: project._id,
@@ -95,29 +159,32 @@ class ProjectService {
 
     const conditions = [];
 
+    // Multi-tenant workspace scoping
+    if (user.workspaceId) {
+      conditions.push({ workspaceId: user.workspaceId });
+    }
+
     // Role-based scoping
-    if (user.role === ROLES.CLIENT) {
+    if (user.role === ROLES.FIRM_OWNER) {
       if (user.organizationId) {
-        conditions.push({ $or: [{ clientId: user._id || user.id }, { organizationId: user.organizationId }] });
+        conditions.push({ $or: [{ ownerId: user._id || user.id }, { organizationId: user.organizationId }] });
       } else {
-        conditions.push({ clientId: user._id || user.id });
+        conditions.push({ ownerId: user._id || user.id });
       }
     } else if (user.role === ROLES.VISUALIZATION_ARTIST) {
       const userAssignments = await Assignment.find({ assignedTo: user._id || user.id }).select('projectId');
       const assignedIds = userAssignments.map((a) => a.projectId);
-      if (user.organizationId) {
-        conditions.push({ $or: [{ _id: { $in: assignedIds } }, { organizationId: user.organizationId }] });
-      } else {
-        conditions.push({ _id: { $in: assignedIds } });
-      }
+      conditions.push({ _id: { $in: assignedIds } });
     } else if (user.role === ROLES.PROJECT_MANAGER) {
       if (user.organizationId) {
-        conditions.push({ organizationId: user.organizationId });
-      } else if (query.clientId) {
-        conditions.push({ clientId: query.clientId });
+        const pmAssignments = await Assignment.find({ assignedTo: user._id || user.id }).select('projectId');
+        const assignedIds = pmAssignments.map((a) => a.projectId);
+        conditions.push({ $or: [{ organizationId: user.organizationId }, { _id: { $in: assignedIds } }] });
+      } else if (query.ownerId) {
+        conditions.push({ ownerId: query.ownerId });
       }
-    } else if (query.clientId && user.role === ROLES.ADMIN) {
-      conditions.push({ clientId: query.clientId });
+    } else if (query.ownerId && user.role === ROLES.ADMIN) {
+      conditions.push({ ownerId: query.ownerId });
     }
 
     if (query.assignedTo && (user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER)) {
@@ -144,7 +211,8 @@ class ProjectService {
 
     const [projects, total] = await Promise.all([
       Project.find(filter)
-        .populate('clientId', 'name email organizationId')
+        .populate('ownerId', 'name email organizationId')
+        .populate('organizationId', 'name organizationType')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
@@ -158,6 +226,21 @@ class ProjectService {
 
     const projectsWithServices = projects.map((p) => {
       const projServices = services.filter((s) => s.projectId.toString() === p._id.toString());
+      if (user.role === ROLES.VISUALIZATION_ARTIST) {
+        const safeAgreement = p.agreement
+          ? {
+              agreedDeliverablesSummary: p.agreement.agreedDeliverablesSummary || '',
+              majorChangePolicy: p.agreement.majorChangePolicy || '',
+              scopeRules: p.agreement.scopeRules || []
+            }
+          : undefined;
+        const { reviewToken, reviewLinkEnabled, reviewTokenCreatedAt, ...safeProject } = p;
+        return {
+          ...safeProject,
+          ...(safeAgreement ? { agreement: safeAgreement } : {}),
+          services: projServices
+        };
+      }
       return {
         ...p,
         services: projServices
@@ -185,19 +268,25 @@ class ProjectService {
       throw error;
     }
 
-    const project = await Project.findById(projectId).populate('clientId', 'name email');
+    const project = await Project.findById(projectId).populate([
+      { path: 'ownerId', select: 'name email organization' },
+      { path: 'organizationId', select: 'name organizationType ownerId' }
+    ]);
     if (!project) {
       const error = new Error('Project not found');
       error.statusCode = 404;
       throw error;
     }
 
-    // Resource-level authorization
-    const clientIdStr = (project.clientId?._id || project.clientId).toString();
-    const isClientOwner = clientIdStr === (user._id || user.id).toString();
-    const isSameOrg = user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString();
+    assertWorkspaceAccess(user, project, 'project');
 
-    if (user.role === ROLES.CLIENT && !isClientOwner && !isSameOrg) {
+    // Resource-level authorization
+    const ownerIdStr = (project.ownerId?._id || project.ownerId).toString();
+    const projectOrgIdStr = (project.organizationId?._id || project.organizationId)?.toString();
+    const isProjectOwner = ownerIdStr === (user._id || user.id).toString();
+    const isSameOrg = user.organizationId && projectOrgIdStr && projectOrgIdStr === user.organizationId.toString();
+
+    if (user.role === ROLES.FIRM_OWNER && !isProjectOwner && !isSameOrg) {
       const error = new Error('Access denied: You do not have permission to view this project');
       error.statusCode = 403;
       throw error;
@@ -205,27 +294,39 @@ class ProjectService {
 
     if (user.role === ROLES.VISUALIZATION_ARTIST) {
       const isAssigned = await Assignment.exists({ projectId: project._id, assignedTo: user._id || user.id });
-      if (!isAssigned && !isSameOrg) {
+      if (!isAssigned) {
         const error = new Error('Access denied: You are not assigned to this project');
         error.statusCode = 403;
         throw error;
       }
     }
 
-    if (user.role === ROLES.PROJECT_MANAGER && user.organizationId && project.organizationId && !isSameOrg) {
-      const error = new Error('Access denied: Project belongs to another organization');
-      error.statusCode = 403;
-      throw error;
+    if (user.role === ROLES.PROJECT_MANAGER && user.organizationId && projectOrgIdStr && projectOrgIdStr !== user.organizationId.toString()) {
+      const isAssigned = await Assignment.exists({ projectId: project._id, assignedTo: user._id || user.id });
+      if (!isAssigned) {
+        const error = new Error('Access denied: Project belongs to another organization');
+        error.statusCode = 403;
+        throw error;
+      }
     }
 
     const deliverableFilter = { projectId: project._id };
     const commentFilter = { projectId: project._id };
-    if (user.role === ROLES.CLIENT) {
+    if (user.role === ROLES.FIRM_OWNER) {
       deliverableFilter.reviewStatus = { $ne: 'PENDING_INTERNAL_REVIEW' };
       commentFilter.isInternal = false;
     }
 
-    const [serviceRequests, assets, assignments, deliverables, revisions, comments, recentActivity] = await Promise.all([
+    const canQueryChangeOrders = mongoose.connection.readyState === 1 || Boolean(ChangeOrder.find.mock);
+    const changeOrdersPromise = canQueryChangeOrders
+      ? ChangeOrder.find({ projectId: project._id })
+          .populate('createdBy', 'name email role')
+          .populate('respondedBy', 'name email role')
+          .sort({ createdAt: -1 })
+          .lean()
+      : Promise.resolve([]);
+
+    const [serviceRequests, assets, assignments, deliverables, allRevisions, changeOrders, comments, recentActivity] = await Promise.all([
       ServiceRequest.find({ projectId: project._id }).lean(),
       Asset.find({ projectId: project._id }).populate('uploadedBy', 'name email').sort({ createdAt: -1 }).lean(),
       Assignment.find({ projectId: project._id })
@@ -246,6 +347,7 @@ class ProjectService {
         .populate('response.respondedBy', 'name email role')
         .sort({ createdAt: -1 })
         .lean(),
+      changeOrdersPromise,
       Comment.find(commentFilter)
         .populate('authorId', 'name email role organization')
         .populate('deliverableId', 'title version deliverableType')
@@ -254,15 +356,71 @@ class ProjectService {
       ActivityLog.find({ projectId: project._id }).populate('actorId', 'name email role').sort({ timestamp: -1 }).limit(20).lean()
     ]);
 
+    const approvedCoIds = new Set(
+      (changeOrders || []).filter((co) => co.status === 'APPROVED').map((co) => co._id.toString())
+    );
+    const approvedRevIds = new Set();
+    for (const co of changeOrders || []) {
+      if (co.status === 'APPROVED' && Array.isArray(co.revisionRequestIds)) {
+        for (const rId of co.revisionRequestIds) {
+          approvedRevIds.add(rId.toString());
+        }
+      }
+    }
+
+    // Artists view only PM-approved or Change-Order-approved revision requests
+    const revisions = user.role === ROLES.VISUALIZATION_ARTIST
+      ? (allRevisions || []).filter((rev) => {
+          if (rev.assessment === 'PENDING') return false;
+          if (rev.assessment !== 'ADDITIONAL_WORK') return true;
+          const coId = rev.changeOrderId ? rev.changeOrderId.toString() : '';
+          return (coId && approvedCoIds.has(coId)) || approvedRevIds.has(rev._id.toString());
+        })
+      : (allRevisions || []);
+
+    const commercialSummary = user.role === ROLES.VISUALIZATION_ARTIST
+      ? null
+      : computeCommercialSummary(project, allRevisions || [], changeOrders || []);
+
+    let safeProject = project;
+    let safeActivity = recentActivity;
+    if (user.role === ROLES.VISUALIZATION_ARTIST) {
+      const rawProj = typeof project.toObject === 'function' ? project.toObject() : { ...project };
+      delete rawProj.reviewToken;
+      delete rawProj.reviewLinkEnabled;
+      delete rawProj.reviewTokenCreatedAt;
+      if (rawProj.agreement) {
+        rawProj.agreement = {
+          agreedDeliverablesSummary: rawProj.agreement.agreedDeliverablesSummary || '',
+          majorChangePolicy: rawProj.agreement.majorChangePolicy || '',
+          scopeRules: rawProj.agreement.scopeRules || []
+        };
+      }
+      safeProject = rawProj;
+
+      const visibleRevisionIds = new Set(revisions.map((r) => r._id.toString()));
+      safeActivity = (recentActivity || []).filter((log) => {
+        if (['CHANGE_ORDER_CREATED', 'CHANGE_ORDER_APPROVED', 'CHANGE_ORDER_REJECTED', 'REVIEW_LINK_GENERATED', 'REVIEW_LINK_ROTATED', 'REVIEW_LINK_REVOKED', 'REVIEW_LINK_EMAILED', 'REVISION_ASSESSED'].includes(log.action)) {
+          return false;
+        }
+        if (log.action === 'REVISION_REQUESTED' && log.entityId) {
+          return visibleRevisionIds.has(log.entityId.toString());
+        }
+        return true;
+      });
+    }
+
     return {
-      project,
+      project: safeProject,
       serviceRequests,
       assets,
       assignments,
       deliverables,
       revisions,
+      changeOrders: user.role === ROLES.VISUALIZATION_ARTIST ? [] : (changeOrders || []),
+      commercialSummary,
       comments,
-      recentActivity
+      recentActivity: safeActivity
     };
   }
 
@@ -283,8 +441,10 @@ class ProjectService {
       throw error;
     }
 
+    assertWorkspaceAccess(user, project, 'project');
+
     // Access control
-    const isOwner = project.clientId.toString() === (user._id || user.id).toString() ||
+    const isOwner = project.ownerId.toString() === (user._id || user.id).toString() ||
       (user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString());
     const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER;
 
@@ -295,8 +455,9 @@ class ProjectService {
     }
 
     // Disallow modifying read-only fields
-    delete updateData.clientId;
+    delete updateData.ownerId;
     delete updateData.projectCode;
+    delete updateData.workspaceId;
 
     // Handle status transition check if status changed
     if (updateData.status && updateData.status !== project.status) {
@@ -317,12 +478,17 @@ class ProjectService {
       throw error;
     }
 
+    if (updateData.agreement !== undefined) {
+      updateData.agreement = this._normalizeAgreement(updateData.agreement, project.agreement);
+    }
+
     Object.assign(project, updateData);
     await project.save();
 
     await ActivityLog.create({
       actorId: user._id || user.id,
       projectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null,
       action: 'PROJECT_UPDATED',
       entityType: 'PROJECT',
       entityId: project._id,
@@ -349,9 +515,12 @@ class ProjectService {
       throw error;
     }
 
-    const isOwner = project.clientId.toString() === (user._id || user.id).toString();
-    if (!isOwner && user.role !== ROLES.ADMIN) {
-      const error = new Error('Access denied: Only the project owner can submit this project');
+    assertWorkspaceAccess(user, project, 'project');
+
+    const isOwner = project.ownerId.toString() === (user._id || user.id).toString();
+    const isManager = user.role === ROLES.PROJECT_MANAGER;
+    if (!isOwner && !isManager && user.role !== ROLES.ADMIN) {
+      const error = new Error('Access denied: Only the firm owner or studio manager can submit this project');
       error.statusCode = 403;
       throw error;
     }
@@ -379,17 +548,19 @@ class ProjectService {
     project.status = PROJECT_STATUSES.SUBMITTED;
     await project.save();
 
-    // Notify staff of new incoming brief
+    // Notify project managers & admins of new project brief
     await notificationService.notifyStaff({
       type: 'PROJECT_SUBMITTED',
       title: `New Project Submitted: ${project.name}`,
-      message: `Client submitted a new visualization brief (${project.projectCode}). Ready for intake triage.`,
-      relatedProjectId: project._id
+      message: `Firm Owner submitted project brief (${project.projectCode}). Ready for team assignment and production.`,
+      relatedProjectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null
     });
 
     await ActivityLog.create({
       actorId: user._id || user.id,
       projectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null,
       action: 'PROJECT_SUBMITTED',
       entityType: 'PROJECT',
       entityId: project._id,
@@ -424,26 +595,19 @@ class ProjectService {
       throw error;
     }
 
+    assertWorkspaceAccess(user, project, 'project');
+
     const userId = (user._id || user.id).toString();
-    const isOwner = project.clientId.toString() === userId;
-    const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER;
+    const isOwner = project.ownerId.toString() === userId;
+    const isSameOrg = Boolean(
+      user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString()
+    );
+    const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER || (user.role === ROLES.FIRM_OWNER && (isOwner || isSameOrg));
 
     if (!isStaff && !isOwner) {
       const error = new Error('Access denied: You do not have permission to update project status');
       error.statusCode = 403;
       throw error;
-    }
-
-    // Clients can only submit clarification (transitioning to SUBMITTED) or cancel their DRAFT
-    if (user.role === ROLES.CLIENT) {
-      if (
-        !(project.status === PROJECT_STATUSES.AWAITING_INFORMATION && status === PROJECT_STATUSES.SUBMITTED) &&
-        !(project.status === PROJECT_STATUSES.DRAFT && status === PROJECT_STATUSES.CANCELLED)
-      ) {
-        const error = new Error('Clients can only submit clarifications or cancel draft projects');
-        error.statusCode = 403;
-        throw error;
-      }
     }
 
     if (!isValidTransition(project.status, status)) {
@@ -471,19 +635,19 @@ class ProjectService {
         resolved: false
       };
 
-      // Notify client
+      // Notify firm owner
       await notificationService.createNotification({
-        recipientId: project.clientId,
+        recipientId: project.ownerId,
         type: 'CLARIFICATION_REQUESTED',
         title: `Clarification Requested: ${project.name}`,
         message: notes.trim(),
         relatedProjectId: project._id
       });
     } else {
-      // General status transition notification to client
-      if (project.clientId.toString() !== userId) {
+      // General status transition notification to firm owner
+      if (project.ownerId.toString() !== userId) {
         await notificationService.createNotification({
-          recipientId: project.clientId,
+          recipientId: project.ownerId,
           type: 'STATUS_CHANGED',
           title: `Status Updated: ${project.name}`,
           message: `Project status has been updated to '${status}'.${notes ? ` Notes: ${notes}` : ''}`,
@@ -519,6 +683,7 @@ class ProjectService {
     await ActivityLog.create({
       actorId: user._id || user.id,
       projectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null,
       action: status === PROJECT_STATUSES.AWAITING_INFORMATION ? 'CLARIFICATION_REQUESTED' : 'STATUS_UPDATED',
       entityType: 'PROJECT',
       entityId: project._id,
@@ -533,7 +698,7 @@ class ProjectService {
   }
 
   /**
-   * Client responds to clarification request
+   * Firm Owner responds to clarification request
    */
   async respondToClarification(user, projectId, { responseMessage }) {
     if (!mongoose.Types.ObjectId.isValid(projectId)) {
@@ -555,9 +720,11 @@ class ProjectService {
       throw error;
     }
 
-    const isOwner = project.clientId.toString() === (user._id || user.id).toString();
+    assertWorkspaceAccess(user, project, 'project');
+
+    const isOwner = project.ownerId.toString() === (user._id || user.id).toString();
     if (!isOwner && user.role !== ROLES.ADMIN) {
-      const error = new Error('Access denied: Only the client can respond to clarification requests');
+      const error = new Error('Access denied: Only the firm owner can respond to clarification requests');
       error.statusCode = 403;
       throw error;
     }
@@ -579,13 +746,15 @@ class ProjectService {
     await notificationService.notifyStaff({
       type: 'STATUS_CHANGED',
       title: `Clarification Responded: ${project.name}`,
-      message: `Client responded to clarification: "${responseMessage.slice(0, 120)}..."`,
-      relatedProjectId: project._id
+      message: `Firm Owner responded to clarification: "${responseMessage.slice(0, 120)}..."`,
+      relatedProjectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null
     });
 
     await ActivityLog.create({
       actorId: user._id || user.id,
       projectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null,
       action: 'CLARIFICATION_RESPONDED',
       entityType: 'PROJECT',
       entityId: project._id,
@@ -614,7 +783,9 @@ class ProjectService {
       throw error;
     }
 
-    const isOwner = project.clientId.toString() === (user._id || user.id).toString();
+    assertWorkspaceAccess(user, project, 'project');
+
+    const isOwner = project.ownerId.toString() === (user._id || user.id).toString();
     if (!isOwner && user.role !== ROLES.ADMIN) {
       const error = new Error('Access denied: You do not have permission to delete this project');
       error.statusCode = 403;
@@ -656,7 +827,9 @@ class ProjectService {
       throw error;
     }
 
-    const isOwner = original.clientId.toString() === (user._id || user.id).toString();
+    assertWorkspaceAccess(user, original, 'project');
+
+    const isOwner = original.ownerId.toString() === (user._id || user.id).toString();
     const isStaff = [ROLES.PROJECT_MANAGER, ROLES.ADMIN].includes(user.role);
     if (!isOwner && !isStaff) {
       const error = new Error('Access denied: You do not have permission to duplicate this project');
@@ -664,13 +837,21 @@ class ProjectService {
       throw error;
     }
 
+    const copiedAgreement = original.agreement
+      ? this._normalizeAgreement(
+          typeof original.agreement.toObject === 'function' ? original.agreement.toObject() : original.agreement
+        )
+      : undefined;
+
     const duplicated = new Project({
       name: `${original.name} (Copy)`,
       description: original.description,
       propertyType: original.propertyType,
       location: original.location,
-      clientId: user._id || user.id,
+      ownerId: user._id || user.id,
       organizationId: original.organizationId,
+      workspaceId: original.workspaceId || user.workspaceId || null,
+      ...(copiedAgreement ? { agreement: copiedAgreement } : {}),
       status: PROJECT_STATUSES.DRAFT,
       thumbnailUrl: original.thumbnailUrl || '',
       metadata: original.metadata || {}
@@ -681,6 +862,7 @@ class ProjectService {
     await ActivityLog.create({
       actorId: user._id || user.id,
       projectId: duplicated._id,
+      workspaceId: duplicated.workspaceId || user.workspaceId || null,
       action: 'PROJECT_DUPLICATED',
       entityType: 'PROJECT',
       entityId: duplicated._id,
@@ -707,13 +889,14 @@ class ProjectService {
       throw error;
     }
 
-    // Access control: client owner, same org, assigned artist, or PM/Admin
-    const clientIdStr = (project.clientId?._id || project.clientId).toString();
-    const isOwner = clientIdStr === (user._id || user.id).toString();
-    const isSameOrg = user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString();
-    const isStaff = [ROLES.PROJECT_MANAGER, ROLES.ADMIN].includes(user.role);
+    assertWorkspaceAccess(user, project, 'project');
 
-    if (user.role === ROLES.CLIENT && !isOwner && !isSameOrg) {
+    // Access control: firm owner, same org, assigned artist, or PM/Admin
+    const ownerIdStr = (project.ownerId?._id || project.ownerId).toString();
+    const isOwner = ownerIdStr === (user._id || user.id).toString();
+    const isSameOrg = user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString();
+
+    if (user.role === ROLES.FIRM_OWNER && !isOwner && !isSameOrg) {
       const error = new Error('Access denied: You do not have permission to update this project thumbnail');
       error.statusCode = 403;
       throw error;
@@ -737,6 +920,158 @@ class ProjectService {
     project.thumbnailUrl = thumbnailUrl;
     await project.save();
     return project;
+  }
+
+  async _authorizeReviewLinkManager(user, projectId, { populateWorkspace = false, deniedMessage } = {}) {
+    if (!mongoose.Types.ObjectId.isValid(projectId)) {
+      const error = new Error('Invalid project ID format');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const query = Project.findById(projectId);
+    const project = populateWorkspace ? await query.populate('workspaceId', 'name branding') : await query;
+    if (!project) {
+      const error = new Error('Project not found');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    assertWorkspaceAccess(user, project, 'project');
+
+    const userId = (user._id || user.id).toString();
+    const isOwner = project.ownerId.toString() === userId;
+    const isStaff = [ROLES.PROJECT_MANAGER, ROLES.ADMIN].includes(user.role);
+    if (!isOwner && !isStaff) {
+      const error = new Error(deniedMessage || 'Access denied: Insufficient permissions for client review links');
+      error.statusCode = 403;
+      throw error;
+    }
+
+    return project;
+  }
+
+  /**
+   * Generate or rotate private client review link token
+   */
+  async generateReviewLink(user, projectId) {
+    const project = await this._authorizeReviewLinkManager(user, projectId, {
+      deniedMessage: 'Access denied: Only studio managers, admins, or the project owner can manage client review links'
+    });
+
+    const isRotation = Boolean(project.reviewToken);
+    project.reviewToken = crypto.randomBytes(24).toString('hex');
+    project.reviewLinkEnabled = true;
+    project.reviewTokenCreatedAt = new Date();
+    await project.save();
+
+    await ActivityLog.create({
+      actorId: user._id || user.id,
+      actorName: user.name || '',
+      projectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null,
+      action: isRotation ? 'REVIEW_LINK_ROTATED' : 'REVIEW_LINK_GENERATED',
+      entityType: 'PROJECT',
+      entityId: project._id,
+      metadata: {
+        reviewLinkEnabled: true
+      }
+    });
+
+    return {
+      reviewToken: project.reviewToken,
+      reviewLinkEnabled: project.reviewLinkEnabled,
+      reviewTokenCreatedAt: project.reviewTokenCreatedAt
+    };
+  }
+
+  /**
+   * Revoke / disable private client review link
+   */
+  async revokeReviewLink(user, projectId) {
+    const project = await this._authorizeReviewLinkManager(user, projectId, {
+      deniedMessage: 'Access denied: Only studio managers, admins, or the project owner can revoke client review links'
+    });
+
+    project.reviewLinkEnabled = false;
+    await project.save();
+
+    await ActivityLog.create({
+      actorId: user._id || user.id,
+      actorName: user.name || '',
+      projectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null,
+      action: 'REVIEW_LINK_REVOKED',
+      entityType: 'PROJECT',
+      entityId: project._id,
+      metadata: {
+        reviewLinkEnabled: false
+      }
+    });
+
+    return {
+      reviewToken: project.reviewToken || null,
+      reviewLinkEnabled: false,
+      reviewTokenCreatedAt: project.reviewTokenCreatedAt || null
+    };
+  }
+
+  /**
+   * Share private client review link via transactional email
+   */
+  async sendReviewLinkEmail(user, projectId, { recipientEmail, message = '' }) {
+    if (!recipientEmail || !String(recipientEmail).includes('@')) {
+      const error = new Error('A valid recipient email address is required');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const project = await this._authorizeReviewLinkManager(user, projectId, {
+      populateWorkspace: true,
+      deniedMessage: 'Access denied: You do not have permission to send client review links'
+    });
+
+    if (!project.reviewToken || !project.reviewLinkEnabled) {
+      project.reviewToken = project.reviewToken || crypto.randomBytes(24).toString('hex');
+      project.reviewLinkEnabled = true;
+      project.reviewTokenCreatedAt = project.reviewTokenCreatedAt || new Date();
+      await project.save();
+    }
+
+    const primaryOrigin = (config.clientUrl || 'http://localhost:3000').split(',')[0].trim().replace(/\/$/, '');
+    const reviewUrl = `${primaryOrigin}/review/${project.reviewToken}`;
+    const studioName = project.workspaceId?.branding?.brandName || project.workspaceId?.name || 'Archvizon Studio';
+
+    const emailResult = await emailService.sendReviewLinkEmail({
+      to: String(recipientEmail).trim(),
+      clientName: project.agreement?.clientName || 'Client',
+      studioName,
+      projectName: project.name,
+      projectCode: project.projectCode,
+      reviewUrl,
+      customMessage: String(message || '').trim()
+    });
+
+    await ActivityLog.create({
+      actorId: user._id || user.id,
+      actorName: user.name || '',
+      projectId: project._id,
+      workspaceId: project.workspaceId?._id || project.workspaceId || user.workspaceId || null,
+      action: 'REVIEW_LINK_EMAILED',
+      entityType: 'PROJECT',
+      entityId: project._id,
+      metadata: {
+        recipientEmail: String(recipientEmail).trim(),
+        sent: Boolean(emailResult.sent),
+        simulated: Boolean(emailResult.simulated)
+      }
+    });
+
+    return {
+      reviewUrl,
+      recipientEmail: String(recipientEmail).trim(),
+      emailResult
+    };
   }
 }
 

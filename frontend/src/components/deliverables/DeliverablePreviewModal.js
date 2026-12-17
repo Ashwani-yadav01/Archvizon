@@ -6,7 +6,6 @@ import {
   Download,
   Clock,
   User,
-  FileText,
   CheckCircle2,
   AlertCircle,
   Sparkles,
@@ -20,19 +19,27 @@ import WalkthroughPlayer from '../walkthrough/WalkthroughPlayer';
 import BeforeAfterComparison from '../walkthrough/BeforeAfterComparison';
 import PanoramaViewer from '../walkthrough/PanoramaViewer';
 import FormatLimitationsModal from '../walkthrough/FormatLimitationsModal';
+import PinnedRenderViewer from '../revisions/PinnedRenderViewer';
+import RevisionAssessmentModal from '../revisions/RevisionAssessmentModal';
+import revisionService from '../../services/revisionService';
 
 export default function DeliverablePreviewModal({
   deliverable,
+  revisions = [],
+  currency = 'INR',
+  extraCameraAnglePrice = 0,
   isOpen,
   onClose,
   onStatusUpdated,
-  canManage = false
+  canManage = false,
+  canPin = false
 }) {
   const [downloading, setDownloading] = useState(false);
   const [releasing, setReleasing] = useState(false);
   const [error, setError] = useState('');
   const [isLimitationsModalOpen, setIsLimitationsModalOpen] = useState(false);
   const [viewMode, setViewMode] = useState('SPLIT'); // 'SPLIT' or 'STANDARD' for staging
+  const [assessTarget, setAssessTarget] = useState(null);
 
   if (!isOpen || !deliverable) return null;
 
@@ -63,12 +70,12 @@ export default function DeliverablePreviewModal({
     }
   };
 
-  const handleReleaseToClient = async () => {
+  const handleReleaseToOwner = async () => {
     try {
       setReleasing(true);
       setError('');
       await deliverableService.updateDeliverableStatus(deliverable._id, {
-        reviewStatus: 'READY_FOR_CLIENT'
+        reviewStatus: 'READY_FOR_OWNER'
       });
       if (onStatusUpdated) onStatusUpdated();
     } catch (err) {
@@ -143,7 +150,7 @@ export default function DeliverablePreviewModal({
         )}
 
         {/* Media Preview Viewport */}
-        <div className="flex-1 min-h-[360px] max-h-[64vh] bg-slate-950 flex items-center justify-center overflow-hidden p-2 relative">
+        <div className="flex-1 min-h-[360px] max-h-[68vh] bg-slate-950 overflow-y-auto p-4 relative">
           {isVideo || deliverable.hostedTourUrl ? (
             <div className="w-full h-full flex items-center justify-center">
               <WalkthroughPlayer
@@ -170,15 +177,22 @@ export default function DeliverablePreviewModal({
               />
             </div>
           ) : isImage ? (
-            <img
-              src={previewUrl}
-              alt={deliverable.title}
-              className="max-h-full max-w-full object-contain rounded-lg shadow-lg select-none"
-              onError={(e) => {
-                e.target.onerror = null;
-                e.target.src = '';
-                e.target.alt = 'Preview not available for this format';
+            <PinnedRenderViewer
+              imageUrl={previewUrl}
+              deliverable={deliverable}
+              revisions={revisions}
+              currency={currency}
+              canAddPin={canPin && deliverable.reviewStatus !== 'PENDING_INTERNAL_REVIEW' && deliverable.reviewStatus !== 'APPROVED'}
+              getAttachmentUrl={(revId) => {
+                const rev = revisions.find((r) => r._id === revId);
+                const assetId = rev?.attachmentAssetId?._id || rev?.attachmentAssetId;
+                return assetId ? projectService.getAssetDownloadUrl(assetId) : '#';
               }}
+              onSubmitPin={async ({ deliverableId, description, pin }) => {
+                await revisionService.requestRevision(deliverableId, { description, pin });
+                if (onStatusUpdated) await onStatusUpdated();
+              }}
+              onAssessRevision={canManage ? (rev) => setAssessTarget(rev) : null}
             />
           ) : (
             <div className="text-center p-8 text-slate-400">
@@ -228,12 +242,12 @@ export default function DeliverablePreviewModal({
           <div className="flex items-center gap-2">
             {canManage && deliverable.reviewStatus === 'PENDING_INTERNAL_REVIEW' && (
               <button
-                onClick={handleReleaseToClient}
+                onClick={handleReleaseToOwner}
                 disabled={releasing}
                 className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 transition shrink-0"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                {releasing ? 'Releasing...' : 'Release to Client'}
+                {releasing ? 'Releasing...' : 'Release to Firm Owner'}
               </button>
             )}
           </div>
@@ -244,6 +258,16 @@ export default function DeliverablePreviewModal({
       <FormatLimitationsModal
         isOpen={isLimitationsModalOpen}
         onClose={() => setIsLimitationsModalOpen(false)}
+      />
+
+      {/* Revision Scope Assessment Modal */}
+      <RevisionAssessmentModal
+        revision={assessTarget}
+        currency={currency}
+        extraCameraAnglePrice={extraCameraAnglePrice}
+        isOpen={Boolean(assessTarget)}
+        onClose={() => setAssessTarget(null)}
+        onSuccess={onStatusUpdated}
       />
     </div>
   );

@@ -1,4 +1,3 @@
-const mongoose = require('mongoose');
 const Project = require('../models/Project');
 const Deliverable = require('../models/Deliverable');
 const RevisionRequest = require('../models/RevisionRequest');
@@ -8,20 +7,32 @@ const User = require('../models/User');
 const { ROLES } = require('../constants/roles');
 
 class AnalyticsService {
+  async _buildProjectScopeFilter(user) {
+    const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER;
+    const projectFilter = {};
+    if (user.workspaceId) {
+      projectFilter.workspaceId = user.workspaceId;
+    }
+
+    if (user.role === ROLES.VISUALIZATION_ARTIST) {
+      const assignments = await Assignment.find({ assignedTo: user._id || user.id }).select('projectId').lean();
+      projectFilter._id = { $in: assignments.map((a) => a.projectId) };
+    } else if (!isStaff) {
+      if (user.organizationId) {
+        projectFilter.$or = [{ ownerId: user._id || user.id }, { organizationId: user.organizationId }];
+      } else {
+        projectFilter.ownerId = user._id || user.id;
+      }
+    }
+
+    return { isStaff, projectFilter };
+  }
+
   /**
    * Comprehensive KPI Overview
    */
   async getOverviewMetrics(user) {
-    const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER;
-    const projectFilter = {};
-
-    if (!isStaff) {
-      if (user.organizationId) {
-        projectFilter.$or = [{ clientId: user._id || user.id }, { organizationId: user.organizationId }];
-      } else {
-        projectFilter.clientId = user._id || user.id;
-      }
-    }
+    const { isStaff, projectFilter } = await this._buildProjectScopeFilter(user);
 
     const projects = await Project.find(projectFilter).lean();
     const projectIds = projects.map((p) => p._id);
@@ -31,13 +42,13 @@ class AnalyticsService {
     const completedProjects = projects.filter((p) => p.status === 'COMPLETED').length;
 
     // Deliverables stats
-    const deliverableFilter = isStaff ? {} : { projectId: { $in: projectIds } };
+    const deliverableFilter = isStaff && !user.workspaceId ? {} : { projectId: { $in: projectIds } };
     const deliverables = await Deliverable.find(deliverableFilter).lean();
     const totalDeliverables = deliverables.length;
     const approvedDeliverables = deliverables.filter((d) => d.reviewStatus === 'APPROVED').length;
 
     // Revision stats
-    const revisionFilter = isStaff ? {} : { projectId: { $in: projectIds } };
+    const revisionFilter = isStaff && !user.workspaceId ? {} : { projectId: { $in: projectIds } };
     const totalRevisions = await RevisionRequest.countDocuments(revisionFilter);
 
     const approvalRate = totalDeliverables > 0
@@ -72,15 +83,7 @@ class AnalyticsService {
    * Project status distribution
    */
   async getStatusDistribution(user) {
-    const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER;
-    const filter = {};
-    if (!isStaff) {
-      if (user.organizationId) {
-        filter.$or = [{ clientId: user._id || user.id }, { organizationId: user.organizationId }];
-      } else {
-        filter.clientId = user._id || user.id;
-      }
-    }
+    const { projectFilter: filter } = await this._buildProjectScopeFilter(user);
 
     const projects = await Project.find(filter).select('status').lean();
 
@@ -92,7 +95,7 @@ class AnalyticsService {
       ASSIGNED: 0,
       IN_PROGRESS: 0,
       INTERNAL_REVIEW: 0,
-      CLIENT_REVIEW: 0,
+      OWNER_REVIEW: 0,
       REVISION_REQUESTED: 0,
       APPROVED: 0,
       COMPLETED: 0,
@@ -115,12 +118,17 @@ class AnalyticsService {
     const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER;
     let serviceFilter = {};
 
-    if (!isStaff) {
-      const userProjects = await Project.find({
-        ...(user.organizationId
-          ? { $or: [{ clientId: user._id || user.id }, { organizationId: user.organizationId }] }
-          : { clientId: user._id || user.id })
-      }).select('_id').lean();
+    if (!isStaff || user.workspaceId) {
+      const projFilter = {};
+      if (user.workspaceId) projFilter.workspaceId = user.workspaceId;
+      if (!isStaff) {
+        if (user.organizationId) {
+          projFilter.$or = [{ ownerId: user._id || user.id }, { organizationId: user.organizationId }];
+        } else {
+          projFilter.ownerId = user._id || user.id;
+        }
+      }
+      const userProjects = await Project.find(projFilter).select('_id').lean();
       serviceFilter.projectId = { $in: userProjects.map((p) => p._id) };
     }
 
@@ -149,7 +157,12 @@ class AnalyticsService {
       return [];
     }
 
-    const artists = await User.find({ role: ROLES.VISUALIZATION_ARTIST, accountStatus: 'ACTIVE' })
+    const artistQuery = { role: ROLES.VISUALIZATION_ARTIST, accountStatus: 'ACTIVE' };
+    if (user.workspaceId) {
+      artistQuery.workspaceId = user.workspaceId;
+    }
+
+    const artists = await User.find(artistQuery)
       .select('name email')
       .lean();
 
@@ -179,24 +192,17 @@ class AnalyticsService {
    * Overdue and high-risk projects tracking
    */
   async getDeadlineRisks(user) {
-    const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER;
+    const { projectFilter } = await this._buildProjectScopeFilter(user);
     const now = new Date();
     const threeDaysFromNow = new Date(Date.now() + 3 * 86400000);
 
     const baseFilter = {
+      ...projectFilter,
       status: { $nin: ['COMPLETED', 'CANCELLED'] }
     };
 
-    if (!isStaff) {
-      if (user.organizationId) {
-        baseFilter.$or = [{ clientId: user._id || user.id }, { organizationId: user.organizationId }];
-      } else {
-        baseFilter.clientId = user._id || user.id;
-      }
-    }
-
     const activeProjects = await Project.find(baseFilter)
-      .populate('clientId', 'name email')
+      .populate('ownerId', 'name email')
       .select('name projectCode deadline status clarificationRequest')
       .lean();
 

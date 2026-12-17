@@ -1,10 +1,12 @@
 const fs = require('fs');
 const path = require('path');
+const { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3');
 const config = require('../config/env');
 
 class StorageService {
   constructor() {
     this.uploadDir = config.uploadDir;
+    this._s3Client = null;
     this.ensureBaseDirectory();
   }
 
@@ -27,6 +29,37 @@ class StorageService {
     }
   }
 
+  isS3Configured() {
+    return (
+      config.storageProvider === 's3' &&
+      Boolean(config.s3?.bucket && config.s3?.accessKeyId && config.s3?.secretAccessKey)
+    );
+  }
+
+  getS3Client() {
+    if (!this.isS3Configured()) return null;
+    if (!this._s3Client) {
+      this._s3Client = new S3Client({
+        region: config.s3.region || 'auto',
+        ...(config.s3.endpoint ? { endpoint: config.s3.endpoint, forcePathStyle: true } : {}),
+        credentials: {
+          accessKeyId: config.s3.accessKeyId,
+          secretAccessKey: config.s3.secretAccessKey
+        }
+      });
+    }
+    return this._s3Client;
+  }
+
+  getStorageInfo() {
+    return {
+      provider: this.isS3Configured() ? 's3' : 'local',
+      uploadDir: this.uploadDir,
+      bucket: config.s3?.bucket || null,
+      endpoint: config.s3?.endpoint || null
+    };
+  }
+
   getFilePath(storageKey) {
     return path.resolve(this.uploadDir, storageKey);
   }
@@ -36,8 +69,96 @@ class StorageService {
     return fs.existsSync(filePath);
   }
 
+  async objectExists(storageKey) {
+    if (!this.isS3Configured()) {
+      return this.fileExists(storageKey);
+    }
+    try {
+      const client = this.getS3Client();
+      await client.send(
+        new HeadObjectCommand({
+          Bucket: config.s3.bucket,
+          Key: storageKey
+        })
+      );
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  async saveUploadedFile(localFilePath, storageKey, mimeType = 'application/octet-stream') {
+    if (!this.isS3Configured()) {
+      return storageKey;
+    }
+
+    const client = this.getS3Client();
+    const fileStream = fs.createReadStream(localFilePath);
+    fileStream.on('error', () => {});
+    try {
+      await client.send(
+        new PutObjectCommand({
+          Bucket: config.s3.bucket,
+          Key: storageKey,
+          Body: fileStream,
+          ContentType: mimeType
+        })
+      );
+    } finally {
+      if (typeof fileStream.destroy === 'function') {
+        fileStream.destroy();
+      }
+    }
+
+    if (fs.existsSync(localFilePath)) {
+      await fs.promises.unlink(localFilePath).catch(() => {});
+    }
+    return storageKey;
+  }
+
+  async getReadStream(storageKey) {
+    if (!this.isS3Configured()) {
+      return fs.createReadStream(this.getFilePath(storageKey));
+    }
+
+    const client = this.getS3Client();
+    const response = await client.send(
+      new GetObjectCommand({
+        Bucket: config.s3.bucket,
+        Key: storageKey
+      })
+    );
+    return response.Body;
+  }
+
+  async resolveReadableAsset(storageKey, missingMessage = 'File is missing from storage') {
+    const exists = this.isS3Configured()
+      ? await this.objectExists(storageKey)
+      : this.fileExists(storageKey);
+
+    if (!exists) {
+      const error = new Error(missingMessage);
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const filePath = this.getFilePath(storageKey);
+    const stream = this.isS3Configured() ? await this.getReadStream(storageKey) : null;
+    return { filePath, stream };
+  }
+
   async deleteFile(storageKey) {
     try {
+      if (this.isS3Configured()) {
+        const client = this.getS3Client();
+        await client.send(
+          new DeleteObjectCommand({
+            Bucket: config.s3.bucket,
+            Key: storageKey
+          })
+        );
+      }
+
       const filePath = this.getFilePath(storageKey);
       if (fs.existsSync(filePath)) {
         await fs.promises.unlink(filePath);

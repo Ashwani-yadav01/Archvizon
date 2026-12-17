@@ -8,12 +8,9 @@ import {
   VolumeX,
   Maximize2,
   Minimize2,
-  RotateCcw,
   ExternalLink,
   Compass,
-  Film,
-  Sparkles,
-  Gauge
+  Film
 } from 'lucide-react';
 import { getAssetUrl } from '../../utils/assetUrl';
 

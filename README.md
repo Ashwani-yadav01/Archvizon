@@ -190,3 +190,35 @@ npm start
 - `POST /api/v1/organizations/:id/members` — Invite/add a colleague by registered email to the workspace
 - `DELETE /api/v1/organizations/:id/members/:userId` — Remove team member from organization workspace
 - **Organization Workspace UI (`<OrganizationWorkspace />`)**: Multi-user collaboration suite with team member directory, ownership badges, email invitations, and unified shared access across projects and deliverables.
+
+---
+
+### Multi-Tenant Studio Isolation, Client Review Portal & Change Orders (MVP)
+- **Private Client Review Link Management:**
+  - `POST /api/v1/projects/:id/review-link` — Generate or rotate private client review link token
+  - `DELETE /api/v1/projects/:id/review-link` — Revoke private client review link
+  - `POST /api/v1/projects/:id/review-link/send` — Dispatch review link email to client (`SMTP_*`)
+- **Public Token-Validated Client Portal (`/api/v1/review/:token`):**
+  - `GET /api/v1/review/:token` — Project agreement summary, remaining revision rounds, released deliverables, pins, and change orders (internal notes & drafts excluded)
+  - `GET /api/v1/review/:token/deliverables/:deliverableId/preview` & `/download` — Streamed preview/high-res download
+  - `POST /api/v1/review/:token/deliverables/:deliverableId/revisions` — Submit pinned `(x, y)` revision request
+  - `POST /api/v1/review/:token/deliverables/:deliverableId/approve` — Client final deliverable approval
+  - `POST /api/v1/review/:token/change-orders/:changeOrderId/respond` — Client `APPROVED` / `REJECTED` decision
+- **Studio Revision Scope Assessment & Change Orders:**
+  - `PATCH /api/v1/revisions/:revisionId/assess` — Classify revision as `INCLUDED`, `ADDITIONAL_WORK (+₹)`, or `STUDIO_CORRECTION` (PM/Admin)
+  - `GET /api/v1/projects/:projectId/change-orders` & `POST /api/v1/projects/:projectId/change-orders` — Create Additional Work Proposals from out-of-scope requests
+  - `POST /api/v1/change-orders/:changeOrderId/respond` — Authenticated client approval/rejection (artist execution of `ADDITIONAL_WORK` is blocked until approved)
+
+---
+
+## Cloud Storage, Transactional Email & Deployment
+
+### S3 / Cloudflare R2 & SMTP Configuration
+See `backend/.env.example`:
+- Set `STORAGE_PROVIDER=s3` along with `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT` (for Cloudflare R2), `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY` to persist uploads in object storage instead of local disk.
+- Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `EMAIL_FROM` to enable live transactional emails for review links and Change Order notifications.
+
+### Production Deployment
+1. **Database:** Provision MongoDB Atlas and copy connection string into `MONGODB_URI`.
+2. **Backend (Render):** Deploy using the root `render.yaml` blueprint (`rootDir: backend`, health check `/api/v1/health`). Set `CLIENT_URL` to your deployed frontend origin.
+3. **Frontend (Vercel):** Import the `frontend/` directory (`frontend/vercel.json`) and set `NEXT_PUBLIC_API_URL=https://<your-backend-url>/api/v1`.

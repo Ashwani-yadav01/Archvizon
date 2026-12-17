@@ -21,28 +21,35 @@ import revisionService from '../../services/revisionService';
 import DeliverableUploadModal from './DeliverableUploadModal';
 import DeliverablePreviewModal from './DeliverablePreviewModal';
 import DeliverableVersionList from './DeliverableVersionList';
+import RenderVersionCompareModal from './RenderVersionCompareModal';
 import RevisionRequestModal from '../revisions/RevisionRequestModal';
 import FormatLimitationsModal from '../walkthrough/FormatLimitationsModal';
-import { HelpCircle } from 'lucide-react';
+import { HelpCircle, GitCompare } from 'lucide-react';
 
 export default function DeliverablePanel({
   projectId,
   deliverables = [],
+  revisions = [],
+  commercialSummary = null,
   serviceRequests = [],
   canUpload = false,
   canManage = false,
-  isClient = false,
+  isOwner = false,
   onDeliverablesChanged
 }) {
   const [selectedType, setSelectedType] = useState('ALL');
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [isFormatGuideOpen, setIsFormatGuideOpen] = useState(false);
+  const [isCompareOpen, setIsCompareOpen] = useState(false);
   const [targetDeliverableForVersion, setTargetDeliverableForVersion] = useState(null);
-  const [previewDeliverable, setPreviewDeliverable] = useState(null);
+  const [previewDeliverableId, setPreviewDeliverableId] = useState(null);
   const [versionHistoryId, setVersionHistoryId] = useState(null);
   const [revisionModalDeliverable, setRevisionModalDeliverable] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
   const [approvingId, setApprovingId] = useState(null);
+
+  const previewDeliverable = deliverables.find((d) => d._id === previewDeliverableId) || null;
+  const setPreviewDeliverable = (d) => setPreviewDeliverableId(d ? d._id : null);
 
   const filteredDeliverables = deliverables.filter((d) => {
     if (selectedType !== 'ALL' && d.deliverableType !== selectedType) return false;
@@ -63,7 +70,7 @@ export default function DeliverablePanel({
   const handleQuickRelease = async (deliverableId) => {
     try {
       await deliverableService.updateDeliverableStatus(deliverableId, {
-        reviewStatus: 'READY_FOR_CLIENT'
+        reviewStatus: 'READY_FOR_OWNER'
       });
       if (onDeliverablesChanged) onDeliverablesChanged();
     } catch (err) {
@@ -146,6 +153,17 @@ export default function DeliverablePanel({
         </div>
 
         <div className="flex items-center gap-2">
+          {deliverables.filter((d) => ['IMAGE_RENDER', 'STAGED_IMAGE'].includes(d.deliverableType) || d.assetId?.mimeType?.startsWith('image/')).length >= 2 && (
+            <button
+              onClick={() => setIsCompareOpen(true)}
+              className="px-3 py-1.5 text-sky-300 hover:text-white rounded-xl bg-sky-950/70 border border-sky-800 hover:bg-sky-900 transition flex items-center gap-1.5 text-xs font-medium"
+              title="Compare v1 vs v2 renders"
+            >
+              <GitCompare className="w-3.5 h-3.5" />
+              <span>Compare Versions</span>
+            </button>
+          )}
+
           <button
             onClick={() => setIsFormatGuideOpen(true)}
             className="p-2 text-slate-400 hover:text-sky-300 rounded-xl bg-slate-800/80 hover:bg-slate-700 transition flex items-center gap-1.5 text-xs font-mono"
@@ -179,7 +197,7 @@ export default function DeliverablePanel({
           <h3 className="text-sm font-semibold text-white">No deliverables available</h3>
           <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
             {canUpload
-              ? 'Upload your initial rendering preview or completed outputs to share with the client.'
+              ? 'Upload your initial rendering preview or completed outputs to submit for Project Manager & Firm Owner review.'
               : 'The visualization artists are currently producing renders. Completed drafts will appear here for review.'}
           </p>
           {canUpload && (
@@ -300,14 +318,14 @@ export default function DeliverablePanel({
                           <button
                             onClick={() => handleQuickRelease(deliv._id)}
                             className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-emerald-950 border border-emerald-800 text-emerald-300 hover:bg-emerald-900 transition flex items-center gap-1"
-                            title="Release to client"
+                            title="Release to Firm Owner"
                           >
                             <CheckCircle2 className="w-3 h-3" />
                             Release
                           </button>
                         )}
 
-                        {isClient && ['READY_FOR_CLIENT', 'REVISION_REQUESTED'].includes(deliv.reviewStatus) && (
+                        {isOwner && ['READY_FOR_OWNER', 'REVISION_REQUESTED'].includes(deliv.reviewStatus) && (
                           <>
                             <button
                               onClick={() => setRevisionModalDeliverable(deliv)}
@@ -380,13 +398,25 @@ export default function DeliverablePanel({
         onSuccess={onDeliverablesChanged}
       />
 
-      {/* Full Preview Modal */}
+      {/* Full Preview Modal (with Click-to-Pin Review) */}
       <DeliverablePreviewModal
         deliverable={previewDeliverable}
+        revisions={revisions}
+        currency={commercialSummary?.currency || 'INR'}
+        extraCameraAnglePrice={commercialSummary?.extraCameraAnglePrice || 0}
         isOpen={Boolean(previewDeliverable)}
         onClose={() => setPreviewDeliverable(null)}
         onStatusUpdated={onDeliverablesChanged}
         canManage={canManage}
+        canPin={isOwner || canManage}
+      />
+
+      {/* Version Compare Modal (v1 vs v2) */}
+      <RenderVersionCompareModal
+        versions={deliverables.filter((d) => ['IMAGE_RENDER', 'STAGED_IMAGE'].includes(d.deliverableType) || d.assetId?.mimeType?.startsWith('image/'))}
+        getImageUrl={(id) => deliverableService.getDeliverablePreviewUrl(id)}
+        isOpen={isCompareOpen}
+        onClose={() => setIsCompareOpen(false)}
       />
 
       {/* Version History Modal */}

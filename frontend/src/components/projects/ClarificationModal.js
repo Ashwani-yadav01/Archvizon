@@ -47,7 +47,7 @@ export default function ClarificationModal({ projectId, isOpen, onClose, onSucce
             <AlertCircle className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-white">Request Client Clarification</h3>
+            <h3 className="text-base font-bold text-white">Request Firm Owner Clarification</h3>
             <p className="text-xs text-slate-400">
               Project will transition to <span className="font-mono text-amber-300">AWAITING_INFORMATION</span>.
             </p>
@@ -74,7 +74,7 @@ export default function ClarificationModal({ projectId, isOpen, onClose, onSucce
               className="arch-input text-xs"
             />
             <p className="text-[11px] text-slate-400 mt-1.5">
-              The client will receive an in-app alert with these notes and can attach additional source files.
+              The Firm Owner will receive an in-app alert with these notes and can attach additional source files.
             </p>
           </div>
 

@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const RenderJob = require('../models/RenderJob');
 const Scene = require('../models/Scene');
 const Project = require('../models/Project');
+const Assignment = require('../models/Assignment');
 const { ROLES } = require('../constants/roles');
 
 const RENDER_PRESET_CATALOG = {
@@ -16,9 +17,9 @@ const RENDER_PRESET_CATALOG = {
 
 class RenderService {
   /**
-   * Helper to verify project ownership or staff access
+   * Helper to verify project ownership, staff access, and render execution permissions
    */
-  async _verifyProjectAccess(user, projectId) {
+  async _verifyProjectAccess(user, projectId, requireExecute = false) {
     if (!mongoose.Types.ObjectId.isValid(projectId)) {
       const error = new Error('Invalid project ID format');
       error.statusCode = 400;
@@ -33,10 +34,42 @@ class RenderService {
     }
 
     const userId = (user._id || user.id).toString();
-    const isOwner = project.clientId.toString() === userId;
-    const isStaff = [ROLES.PROJECT_MANAGER, ROLES.ADMIN, ROLES.VISUALIZATION_ARTIST].includes(user.role);
 
-    if (!isOwner && !isStaff) {
+    if (requireExecute) {
+      if (user.role === ROLES.ADMIN) {
+        return project;
+      }
+      if (user.role !== ROLES.VISUALIZATION_ARTIST) {
+        const error = new Error('Access denied: Only assigned Visualization Artists can execute architectural renders');
+        error.statusCode = 403;
+        throw error;
+      }
+      const isAssigned = await Assignment.exists({ projectId: project._id, assignedTo: userId });
+      if (!isAssigned) {
+        const error = new Error('Access denied: You must be assigned to this project to execute renders');
+        error.statusCode = 403;
+        throw error;
+      }
+      return project;
+    }
+
+    const isOwner = project.ownerId.toString() === userId;
+    const isSameOrg = Boolean(
+      user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString()
+    );
+    const isStaff = [ROLES.PROJECT_MANAGER, ROLES.ADMIN].includes(user.role);
+
+    if (user.role === ROLES.VISUALIZATION_ARTIST) {
+      const isAssigned = await Assignment.exists({ projectId: project._id, assignedTo: userId });
+      if (!isAssigned) {
+        const error = new Error('Access denied: You are not assigned to this project');
+        error.statusCode = 403;
+        throw error;
+      }
+      return project;
+    }
+
+    if (!isOwner && !isSameOrg && !isStaff) {
       const error = new Error('Access denied: You do not have permission to access this project');
       error.statusCode = 403;
       throw error;
@@ -46,10 +79,10 @@ class RenderService {
   }
 
   /**
-   * Submit an Architectural Render request
+   * Submit an Architectural Render request (Visualization Artist / Admin only)
    */
   async createRenderJob(user, projectId, data) {
-    const project = await this._verifyProjectAccess(user, projectId);
+    const project = await this._verifyProjectAccess(user, projectId, true);
 
     const scene = await Scene.findOne({ projectId: project._id });
 

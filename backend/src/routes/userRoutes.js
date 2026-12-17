@@ -2,18 +2,18 @@ const express = require('express');
 const router = express.Router();
 const userController = require('../controllers/userController');
 const { authenticate } = require('../middleware/auth');
-const { authorize } = require('../middleware/rbac');
+const { authorize, authorizeFirmLeadership } = require('../middleware/rbac');
 const { ROLES } = require('../constants/roles');
 
 router.use(authenticate);
 
-// Admin / PM listing of users
-router.get('/', authorize(ROLES.ADMIN, ROLES.PROJECT_MANAGER), (req, res, next) =>
+// Admin / PM / Firm Owner listing of users (for team assignment)
+router.get('/', authorizeFirmLeadership, (req, res, next) =>
   userController.listUsers(req, res, next)
 );
 
 // Get specific user
-router.get('/:id', authorize(ROLES.ADMIN, ROLES.PROJECT_MANAGER), (req, res, next) =>
+router.get('/:id', authorizeFirmLeadership, (req, res, next) =>
   userController.getUserById(req, res, next)
 );
 

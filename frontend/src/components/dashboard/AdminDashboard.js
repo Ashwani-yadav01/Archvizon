@@ -12,10 +12,6 @@ import {
   FolderKanban,
   Search,
   ExternalLink,
-  Edit2,
-  UserCheck,
-  UserX,
-  Building,
   Filter
 } from 'lucide-react';
 import StatusBadge from '../common/StatusBadge';
@@ -184,7 +180,7 @@ export default function AdminDashboard({ user }) {
               <Users className="w-5 h-5" />
             </div>
           </div>
-          <p className="text-[11px] text-slate-500 mt-3">Clients, Artists, PMs & Admins registered</p>
+          <p className="text-[11px] text-slate-500 mt-3">Firm Owners, Artists, PMs & Admins registered</p>
         </div>
 
         <div className="arch-card p-5">
@@ -277,7 +273,7 @@ export default function AdminDashboard({ user }) {
                 className="arch-input text-xs !py-1.5 w-32"
               >
                 <option value="">All Roles</option>
-                <option value="CLIENT">Client</option>
+                <option value="FIRM_OWNER">Firm Owner</option>
                 <option value="VISUALIZATION_ARTIST">Artist</option>
                 <option value="PROJECT_MANAGER">PM</option>
                 <option value="ADMIN">Admin</option>
@@ -323,7 +319,7 @@ export default function AdminDashboard({ user }) {
                           onChange={(e) => handleRoleChange(u, e.target.value)}
                           className="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded px-2 py-1 focus:ring-1 focus:ring-sky-500"
                         >
-                          <option value="CLIENT">CLIENT</option>
+                          <option value="FIRM_OWNER">FIRM_OWNER</option>
                           <option value="VISUALIZATION_ARTIST">VISUALIZATION_ARTIST</option>
                           <option value="PROJECT_MANAGER">PROJECT_MANAGER</option>
                           <option value="ADMIN">ADMIN</option>
@@ -401,7 +397,7 @@ export default function AdminDashboard({ user }) {
                 <option value="SUBMITTED">SUBMITTED</option>
                 <option value="UNDER_REVIEW">UNDER_REVIEW</option>
                 <option value="IN_PROGRESS">IN_PROGRESS</option>
-                <option value="CLIENT_REVIEW">CLIENT_REVIEW</option>
+                <option value="OWNER_REVIEW">OWNER_REVIEW</option>
                 <option value="APPROVED">APPROVED</option>
                 <option value="COMPLETED">COMPLETED</option>
               </select>
@@ -426,7 +422,7 @@ export default function AdminDashboard({ user }) {
                 <thead>
                   <tr className="border-b border-slate-800 text-slate-400 uppercase tracking-wider font-mono">
                     <th className="pb-3 font-semibold">Project Code & Title</th>
-                    <th className="pb-3 font-semibold">Client</th>
+                    <th className="pb-3 font-semibold">Firm Owner</th>
                     <th className="pb-3 font-semibold">Property Type</th>
                     <th className="pb-3 font-semibold">Services</th>
                     <th className="pb-3 font-semibold">Status</th>
@@ -441,8 +437,8 @@ export default function AdminDashboard({ user }) {
                         <p className="text-[11px] font-mono text-sky-400">{p.projectCode}</p>
                       </td>
                       <td className="py-3 pr-4">
-                        <p className="text-slate-300">{p.clientId?.name || 'Client'}</p>
-                        <p className="text-[11px] text-slate-500 font-mono">{p.clientId?.email}</p>
+                        <p className="text-slate-300">{p.ownerId?.name || 'Firm Owner'}</p>
+                        <p className="text-[11px] text-slate-500 font-mono">{p.ownerId?.email}</p>
                       </td>
                       <td className="py-3 pr-4 text-slate-400 font-mono text-[11px]">
                         {p.propertyType}
@@ -461,14 +457,8 @@ export default function AdminDashboard({ user }) {
                             href={`/projects/${p._id}`}
                             className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium border border-slate-700 inline-flex items-center gap-1"
                           >
-                            <span>Brief</span>
+                            <span>Agreement &amp; Brief</span>
                             <ExternalLink className="w-3 h-3" />
-                          </Link>
-                          <Link
-                            href={`/projects/${p._id}/editor`}
-                            className="px-2.5 py-1 rounded bg-sky-950 hover:bg-sky-900 text-sky-300 text-[11px] font-medium border border-sky-800 inline-flex items-center gap-1"
-                          >
-                            <span>3D</span>
                           </Link>
                         </div>
                       </td>

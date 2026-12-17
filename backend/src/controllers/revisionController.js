@@ -52,6 +52,19 @@ class RevisionController {
     }
   }
 
+  async assessRevision(req, res, next) {
+    try {
+      const revision = await revisionService.assessRevision(
+        req.user,
+        req.params.revisionId,
+        req.body
+      );
+      return sendSuccess(res, 200, 'Revision scope assessment saved successfully', { revision });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async approveDeliverable(req, res, next) {
     try {
       const deliverable = await revisionService.approveDeliverable(

@@ -21,6 +21,11 @@ export const revisionService = {
     return res.data;
   },
 
+  async assessRevision(revisionId, data) {
+    const res = await api.patch(`/revisions/${revisionId}/assess`, data);
+    return res.data;
+  },
+
   async approveDeliverable(deliverableId) {
     const res = await api.post(`/deliverables/${deliverableId}/approve`);
     return res.data;

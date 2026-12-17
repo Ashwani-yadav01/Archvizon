@@ -4,14 +4,9 @@ import React from 'react';
 import {
   Sliders,
   Move,
-  RotateCw,
-  Scaling,
   Palette,
   Sun,
   Grid,
-  Box,
-  Layers,
-  Sparkles,
   Info
 } from 'lucide-react';
 

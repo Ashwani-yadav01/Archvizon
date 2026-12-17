@@ -30,10 +30,10 @@ const projectSchema = new mongoose.Schema(
       city: { type: String, default: '' },
       country: { type: String, default: '' }
     },
-    clientId: {
+    ownerId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
-      required: [true, 'Client ID is required'],
+      required: [true, 'Firm Owner ID is required'],
       index: true
     },
     organizationId: {
@@ -41,6 +41,59 @@ const projectSchema = new mongoose.Schema(
       ref: 'Organization',
       default: null,
       index: true
+    },
+    workspaceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Workspace',
+      default: null,
+      index: true
+    },
+    agreement: {
+      budget: {
+        type: Number,
+        min: [0, 'Budget cannot be negative'],
+        default: 0
+      },
+      currency: {
+        type: String,
+        enum: ['INR', 'USD', 'EUR', 'GBP', 'AED'],
+        default: 'INR',
+        trim: true,
+        uppercase: true
+      },
+      agreedDeliverablesSummary: {
+        type: String,
+        trim: true,
+        default: ''
+      },
+      includedRevisionRounds: {
+        type: Number,
+        min: [0, 'Included revision rounds cannot be negative'],
+        default: 2
+      },
+      extraCameraAnglePrice: {
+        type: Number,
+        min: [0, 'Extra camera angle price cannot be negative'],
+        default: 0
+      },
+      majorChangePolicy: {
+        type: String,
+        trim: true,
+        default: ''
+      },
+      scopeRules: {
+        type: [String],
+        default: []
+      },
+      clientName: {
+        type: String,
+        trim: true,
+        default: ''
+      },
+      agreedAt: {
+        type: Date,
+        default: null
+      }
     },
     status: {
       type: String,
@@ -58,6 +111,21 @@ const projectSchema = new mongoose.Schema(
     activeSceneId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Scene',
+      default: null
+    },
+    reviewToken: {
+      type: String,
+      unique: true,
+      sparse: true,
+      trim: true,
+      index: true
+    },
+    reviewLinkEnabled: {
+      type: Boolean,
+      default: false
+    },
+    reviewTokenCreatedAt: {
+      type: Date,
       default: null
     },
     clarificationRequest: {

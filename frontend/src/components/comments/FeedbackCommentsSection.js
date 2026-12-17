@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { MessageSquare, Send, Shield, Trash2, Clock, Lock, Sparkles, User } from 'lucide-react';
+import { MessageSquare, Send, Trash2, Lock, User } from 'lucide-react';
 import StatusBadge from '../common/StatusBadge';
 import commentService from '../../services/commentService';
 
@@ -157,7 +157,7 @@ export default function FeedbackCommentsSection({
               />
               <span className="flex items-center gap-1">
                 <Lock className="w-3 h-3 text-purple-400" />
-                Post as internal note (hidden from client)
+                Post as internal production note (hidden from Firm Owner)
               </span>
             </label>
           ) : (

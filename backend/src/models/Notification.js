@@ -18,7 +18,10 @@ const notificationSchema = new mongoose.Schema(
         'DELIVERABLE_UPLOADED',
         'REVISION_REQUESTED',
         'REVISION_RESPONDED',
+        'REVISION_ASSESSED',
         'DELIVERABLE_APPROVED',
+        'CHANGE_ORDER_CREATED',
+        'CHANGE_ORDER_RESPONDED',
         'ORGANIZATION_INVITE'
       ],
       required: true

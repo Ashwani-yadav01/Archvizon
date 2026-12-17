@@ -22,4 +22,29 @@ export function getAssetUrl(url) {
   return `${backendBase}${cleanPath}`;
 }
 
+/**
+ * Fetches an authenticated or public file URL and triggers a browser download.
+ * @param {string} url
+ * @param {{ defaultFilename?: string, token?: string | null }} options
+ */
+export async function downloadFileFromUrl(url, { defaultFilename = 'download', token = null } = {}) {
+  const res = await fetch(url, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
+  if (!res.ok) {
+    const errorJson = await res.json().catch(() => null);
+    throw new Error(errorJson?.message || 'Download failed');
+  }
+
+  const header = res.headers.get('content-disposition');
+  const rawFilename = header?.split('filename=')[1]?.replace(/"/g, '') || defaultFilename;
+  const blob = await res.blob();
+  const objUrl = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objUrl;
+  a.download = decodeURIComponent(rawFilename);
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(objUrl);
+}
+
 export default getAssetUrl;

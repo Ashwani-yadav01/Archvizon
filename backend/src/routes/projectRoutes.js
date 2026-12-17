@@ -7,9 +7,10 @@ const assetController = require('../controllers/assetController');
 const assignmentController = require('../controllers/assignmentController');
 const deliverableController = require('../controllers/deliverableController');
 const revisionController = require('../controllers/revisionController');
+const changeOrderController = require('../controllers/changeOrderController');
 const commentController = require('../controllers/commentController');
 const { authenticate } = require('../middleware/auth');
-const { authorize } = require('../middleware/rbac');
+const { authorizeFirmLeadership } = require('../middleware/rbac');
 const { validate } = require('../middleware/validate');
 const {
   validateCreateProject,
@@ -17,7 +18,6 @@ const {
   validateServiceRequest
 } = require('../validators/projectValidator');
 const upload = require('../middleware/upload');
-const { ROLES } = require('../constants/roles');
 
 // Apply authentication to all project routes
 router.use(authenticate);
@@ -26,7 +26,7 @@ router.use(authenticate);
 router
   .route('/')
   .get(projectController.getProjects)
-  .post(authorize(ROLES.CLIENT, ROLES.ADMIN), validateCreateProject, validate, projectController.createProject);
+  .post(authorizeFirmLeadership, validateCreateProject, validate, projectController.createProject);
 
 router
   .route('/:id')
@@ -39,6 +39,13 @@ router.post('/:id/submit', projectController.submitProject);
 router.post('/:id/duplicate', projectController.duplicateProject);
 router.patch('/:id/thumbnail', projectController.updateThumbnail);
 
+// Private client review link management
+router
+  .route('/:id/review-link')
+  .post(projectController.generateReviewLink)
+  .delete(projectController.revokeReviewLink);
+router.post('/:id/review-link/send', projectController.sendReviewLinkEmail);
+
 // 3D Scene Route
 router.get('/:projectId/scene', sceneController.getSceneByProject);
 
@@ -50,11 +57,11 @@ router.post('/:id/clarification/respond', projectController.respondToClarificati
 router
   .route('/:projectId/assignments')
   .get(assignmentController.getProjectAssignments)
-  .post(authorize(ROLES.ADMIN, ROLES.PROJECT_MANAGER), assignmentController.assignTeamMember);
+  .post(authorizeFirmLeadership, assignmentController.assignTeamMember);
 
 router.delete(
   '/:projectId/assignments/:assignmentId',
-  authorize(ROLES.ADMIN, ROLES.PROJECT_MANAGER),
+  authorizeFirmLeadership,
   assignmentController.removeAssignment
 );
 
@@ -85,9 +92,13 @@ router
 
 // --- Review, Revisions & Comments (Phase 5) ---
 router.get('/:projectId/revisions', revisionController.getProjectRevisions);
+router
+  .route('/:projectId/change-orders')
+  .get(changeOrderController.getProjectChangeOrders)
+  .post(changeOrderController.createChangeOrder);
 router.post(
   '/:projectId/complete',
-  authorize(ROLES.ADMIN, ROLES.PROJECT_MANAGER),
+  authorizeFirmLeadership,
   revisionController.completeProject
 );
 

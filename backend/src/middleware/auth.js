@@ -1,6 +1,8 @@
+const mongoose = require('mongoose');
 const { verifyToken } = require('../utils/token');
 const { sendError } = require('../utils/response');
 const User = require('../models/User');
+const Workspace = require('../models/Workspace');
 
 const authenticate = async (req, res, next) => {
   try {
@@ -32,8 +34,21 @@ const authenticate = async (req, res, next) => {
       return sendError(res, 403, `Account is ${user.accountStatus.toLowerCase()}. Please contact support.`);
     }
 
-    // Attach user to request object
+    const resolvedWorkspaceId = user.workspaceId || decoded.workspaceId || null;
+    if (resolvedWorkspaceId && mongoose.connection.readyState === 1) {
+      const workspace = await Workspace.findById(resolvedWorkspaceId).select('status').lean();
+      if (workspace && workspace.status === 'SUSPENDED') {
+        return sendError(res, 403, 'Studio workspace is currently suspended. Please contact support.');
+      }
+    }
+
+    if (!user.workspaceId && resolvedWorkspaceId) {
+      user.workspaceId = resolvedWorkspaceId;
+    }
+
+    // Attach user and workspace context to request object
     req.user = user;
+    req.workspaceId = resolvedWorkspaceId ? resolvedWorkspaceId.toString() : null;
     next();
   } catch (error) {
     return sendError(res, 500, 'Authentication error', error.message);

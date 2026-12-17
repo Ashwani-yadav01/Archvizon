@@ -1,13 +1,15 @@
 const mongoose = require('mongoose');
 const Scene = require('../models/Scene');
 const Project = require('../models/Project');
+const Assignment = require('../models/Assignment');
 const { ROLES } = require('../constants/roles');
 
 class SceneService {
   /**
-   * Helper to verify project access for a user
+   * Helper to verify project access for a user.
+   * Only assigned VISUALIZATION_ARTIST (or ADMIN) can edit 3D scenes; FIRM_OWNER cannot edit 3D workspace.
    */
-  async _verifyProjectAccess(user, projectId) {
+  async _verifyProjectAccess(user, projectId, requireEdit = false) {
     if (!mongoose.Types.ObjectId.isValid(projectId)) {
       const error = new Error('Invalid project ID format');
       error.statusCode = 400;
@@ -22,11 +24,41 @@ class SceneService {
     }
 
     const userId = (user._id || user.id).toString();
-    const isOwner = project.clientId.toString() === userId;
-    const isStaff = [ROLES.PROJECT_MANAGER, ROLES.ADMIN, ROLES.VISUALIZATION_ARTIST].includes(user.role);
 
-    if (!isOwner && !isStaff) {
-      const error = new Error('Access denied: You do not have permission to access this project');
+    if (user.role === ROLES.FIRM_OWNER) {
+      const error = new Error('Access denied: Only assigned Visualization Artists can access or edit the 3D scene workspace');
+      error.statusCode = 403;
+      throw error;
+    }
+
+    if (requireEdit) {
+      if (user.role === ROLES.ADMIN) {
+        return project;
+      }
+      if (user.role !== ROLES.VISUALIZATION_ARTIST) {
+        const error = new Error('Access denied: Only assigned Visualization Artists can edit the 3D scene');
+        error.statusCode = 403;
+        throw error;
+      }
+      const isAssigned = await Assignment.exists({ projectId: project._id, assignedTo: userId });
+      if (!isAssigned) {
+        const error = new Error('Access denied: You must be assigned to this project to edit its 3D scene');
+        error.statusCode = 403;
+        throw error;
+      }
+      return project;
+    }
+
+    // Read access: ADMIN, PROJECT_MANAGER (within org or global), or assigned VISUALIZATION_ARTIST
+    if (user.role === ROLES.VISUALIZATION_ARTIST) {
+      const isAssigned = await Assignment.exists({ projectId: project._id, assignedTo: userId });
+      if (!isAssigned) {
+        const error = new Error('Access denied: You are not assigned to this project');
+        error.statusCode = 403;
+        throw error;
+      }
+    } else if (user.role !== ROLES.ADMIN && user.role !== ROLES.PROJECT_MANAGER) {
+      const error = new Error('Access denied: You do not have permission to access this 3D scene');
       error.statusCode = 403;
       throw error;
     }
@@ -199,7 +231,7 @@ class SceneService {
    * Get or automatically initialize the active 3D scene for a project
    */
   async getSceneByProject(user, projectId) {
-    const project = await this._verifyProjectAccess(user, projectId);
+    const project = await this._verifyProjectAccess(user, projectId, false);
 
     let scene = await Scene.findOne({ projectId: project._id });
     if (!scene) {
@@ -224,7 +256,7 @@ class SceneService {
   /**
    * Get scene by its direct ID
    */
-  async getSceneById(user, sceneId) {
+  async getSceneById(user, sceneId, requireEdit = false) {
     if (!mongoose.Types.ObjectId.isValid(sceneId)) {
       const error = new Error('Invalid scene ID format');
       error.statusCode = 400;
@@ -238,7 +270,7 @@ class SceneService {
       throw error;
     }
 
-    await this._verifyProjectAccess(user, scene.projectId);
+    await this._verifyProjectAccess(user, scene.projectId, requireEdit);
     return scene;
   }
 
@@ -246,7 +278,7 @@ class SceneService {
    * Save / synchronize entire scene state (objects, transforms, camera, environment)
    */
   async updateScene(user, sceneId, updateData) {
-    const scene = await this.getSceneById(user, sceneId);
+    const scene = await this.getSceneById(user, sceneId, true);
 
     if (updateData.objects && Array.isArray(updateData.objects)) {
       scene.objects = updateData.objects;
@@ -271,7 +303,7 @@ class SceneService {
    * Add a single 3D object to the scene
    */
   async addObject(user, sceneId, objectData) {
-    const scene = await this.getSceneById(user, sceneId);
+    const scene = await this.getSceneById(user, sceneId, true);
 
     if (!objectData.id) {
       objectData.id = `obj-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
@@ -291,7 +323,7 @@ class SceneService {
    * Delete an object from the scene
    */
   async deleteObject(user, sceneId, objectId) {
-    const scene = await this.getSceneById(user, sceneId);
+    const scene = await this.getSceneById(user, sceneId, true);
 
     const initialLength = scene.objects.length;
     scene.objects = scene.objects.filter((obj) => obj.id !== objectId);

@@ -30,14 +30,14 @@ describe('Phase 7 & Phase 8 Tests — Analytics and Organizations', () => {
     _id: mockOwnerId,
     name: 'Alice Developer',
     email: 'alice@skyline.com',
-    role: ROLES.CLIENT
+    role: ROLES.FIRM_OWNER
   };
 
   const colleagueUser = {
     _id: mockMemberId,
     name: 'Bob Colleague',
     email: 'bob@skyline.com',
-    role: ROLES.CLIENT,
+    role: ROLES.VISUALIZATION_ARTIST,
     save: jest.fn().mockResolvedValue(true)
   };
 
@@ -322,6 +322,29 @@ describe('Phase 7 & Phase 8 Tests — Analytics and Organizations', () => {
       expect(velocity[0].assignedProjects).toBe(4);
       expect(velocity[0].deliverablesUploaded).toBe(12);
       expect(velocity[0].revisionsResponded).toBe(3);
+    });
+  });
+
+  describe('Firm Role Governance (PM & Artist Provisioning)', () => {
+    it('should reject provisioning or updating member to obsolete CLIENT role', async () => {
+      Organization.findById.mockResolvedValue({
+        _id: mockOrgId,
+        ownerId: mockOwnerId,
+        memberIds: [mockOwnerId, mockMemberId]
+      });
+
+      await expect(
+        organizationService.provisionMember(ownerUser, mockOrgId, {
+          name: 'Legacy Client',
+          email: 'legacy@skyline.com',
+          password: 'Password123!',
+          role: 'CLIENT'
+        })
+      ).rejects.toThrow('Invalid role');
+
+      await expect(
+        organizationService.updateMemberRole(ownerUser, mockOrgId, mockMemberId, 'CLIENT')
+      ).rejects.toThrow('Invalid role');
     });
   });
 });

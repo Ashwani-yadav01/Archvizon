@@ -27,13 +27,13 @@ const userSchema = new mongoose.Schema(
     role: {
       type: String,
       enum: ALL_ROLES,
-      default: ROLES.CLIENT,
+      default: ROLES.FIRM_OWNER,
       required: true
     },
     accountType: {
       type: String,
-      enum: ['CLIENT', 'FIRM'],
-      default: 'CLIENT'
+      enum: ['FIRM'],
+      default: 'FIRM'
     },
     organization: {
       type: String,
@@ -43,6 +43,12 @@ const userSchema = new mongoose.Schema(
     organizationId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Organization',
+      default: null,
+      index: true
+    },
+    workspaceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Workspace',
       default: null,
       index: true
     },
@@ -84,10 +90,12 @@ userSchema.statics.hashPassword = async function (plainPassword) {
   return bcrypt.hash(plainPassword, salt);
 };
 
-// Clean JSON representation (never expose passwordHash)
+// Clean JSON representation (never expose passwordHash or reset token hashes)
 userSchema.methods.toJSON = function () {
   const obj = this.toObject();
   delete obj.passwordHash;
+  delete obj.resetPasswordToken;
+  delete obj.resetPasswordExpires;
   delete obj.__v;
   return obj;
 };

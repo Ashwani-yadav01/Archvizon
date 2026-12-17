@@ -100,9 +100,9 @@ class NotificationService {
   }
 
   /**
-   * Helper to notify all staff (PMs and Admins)
+   * Helper to notify all staff (PMs and Admins), scoped to workspace when provided
    */
-  async notifyStaff({ type, title, message, relatedProjectId = null }) {
+  async notifyStaff({ type, title, message, relatedProjectId = null, workspaceId = null }) {
     try {
       // If mongoose is not connected (e.g., in unit tests), return early to prevent buffer timeout
       if (mongoose.connection.readyState !== 1) {
@@ -112,9 +112,14 @@ class NotificationService {
       const User = require('../models/User');
       const { ROLES } = require('../constants/roles');
 
-      const staffMembers = await User.find({
+      const staffFilter = {
         role: { $in: [ROLES.ADMIN, ROLES.PROJECT_MANAGER] }
-      }).select('_id');
+      };
+      if (workspaceId) {
+        staffFilter.workspaceId = workspaceId;
+      }
+
+      const staffMembers = await User.find(staffFilter).select('_id');
 
       if (!staffMembers || staffMembers.length === 0) return [];
 

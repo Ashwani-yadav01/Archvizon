@@ -7,8 +7,24 @@ const ActivityLog = require('../models/ActivityLog');
 const notificationService = require('./notificationService');
 const { PROJECT_STATUSES } = require('../constants/projectStatuses');
 const { ROLES } = require('../constants/roles');
+const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
 
 class AssignmentService {
+  _canManageProjectTeam(user, project) {
+    if (user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER) {
+      return true;
+    }
+    if (user.role === ROLES.FIRM_OWNER) {
+      const userId = (user._id || user.id).toString();
+      const isProjectOwner = project.ownerId && project.ownerId.toString() === userId;
+      const isSameOrg = Boolean(
+        user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString()
+      );
+      return isProjectOwner || isSameOrg;
+    }
+    return false;
+  }
+
   /**
    * Get all assignments for a project
    */
@@ -26,10 +42,15 @@ class AssignmentService {
       throw error;
     }
 
+    assertWorkspaceAccess(user, project, 'project');
+
     const userId = (user._id || user.id).toString();
+    const isSameOrg = Boolean(
+      user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString()
+    );
 
     // Access control
-    if (user.role === ROLES.CLIENT && project.clientId.toString() !== userId) {
+    if (user.role === ROLES.FIRM_OWNER && project.ownerId.toString() !== userId && !isSameOrg) {
       const error = new Error('Access denied: You do not have permission to view assignments for this project');
       error.statusCode = 403;
       throw error;
@@ -79,12 +100,22 @@ class AssignmentService {
       throw error;
     }
 
+    assertWorkspaceAccess(user, project, 'project');
+
+    if (!this._canManageProjectTeam(user, project)) {
+      const error = new Error('Access denied: Only firm owners, project managers, or admins can assign team members');
+      error.statusCode = 403;
+      throw error;
+    }
+
     const targetUser = await User.findById(assignedTo);
     if (!targetUser) {
       const error = new Error('Assignee user not found');
       error.statusCode = 404;
       throw error;
     }
+
+    assertWorkspaceAccess(user, targetUser, 'user');
 
     // Role check: Only staff or artists can be assigned
     if (targetUser.role !== ROLES.VISUALIZATION_ARTIST && targetUser.role !== ROLES.PROJECT_MANAGER) {
@@ -144,6 +175,7 @@ class AssignmentService {
       await ActivityLog.create({
         actorId: user._id || user.id,
         projectId: project._id,
+        workspaceId: project.workspaceId || user.workspaceId || null,
         action: 'STATUS_UPDATED',
         entityType: 'PROJECT',
         entityId: project._id,
@@ -164,19 +196,23 @@ class AssignmentService {
       relatedProjectId: project._id
     });
 
-    // Notify client that production team has been assigned
-    await notificationService.createNotification({
-      recipientId: project.clientId,
-      type: 'PROJECT_ASSIGNED',
-      title: `Team Assigned: ${project.name}`,
-      message: `A visualization artist (${targetUser.name}) has been assigned to work on your project.`,
-      relatedProjectId: project._id
-    });
+    // Notify firm owner that team member has been assigned (if assigned by PM/Admin)
+    const roleLabel = finalRole === ROLES.PROJECT_MANAGER ? 'project manager' : 'visualization artist';
+    if (project.ownerId && project.ownerId.toString() !== (user._id || user.id).toString()) {
+      await notificationService.createNotification({
+        recipientId: project.ownerId,
+        type: 'PROJECT_ASSIGNED',
+        title: `Team Assigned: ${project.name}`,
+        message: `A ${roleLabel} (${targetUser.name}) has been assigned to your project.`,
+        relatedProjectId: project._id
+      });
+    }
 
     // Log assignment activity
     await ActivityLog.create({
       actorId: user._id || user.id,
       projectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null,
       action: 'TEAM_ASSIGNED',
       entityType: 'ASSIGNMENT',
       entityId: assignment._id,
@@ -212,11 +248,27 @@ class AssignmentService {
       throw error;
     }
 
+    const project = await Project.findById(projectId);
+    if (!project) {
+      const error = new Error('Project not found');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    assertWorkspaceAccess(user, project, 'project');
+
+    if (!this._canManageProjectTeam(user, project)) {
+      const error = new Error('Access denied: Only firm owners, project managers, or admins can remove team members');
+      error.statusCode = 403;
+      throw error;
+    }
+
     await Assignment.findByIdAndDelete(assignmentId);
 
     await ActivityLog.create({
       actorId: user._id || user.id,
       projectId,
+      workspaceId: project.workspaceId || user.workspaceId || null,
       action: 'ASSIGNMENT_REMOVED',
       entityType: 'ASSIGNMENT',
       entityId: assignmentId,

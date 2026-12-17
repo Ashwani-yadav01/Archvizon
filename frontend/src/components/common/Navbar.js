@@ -6,7 +6,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import StatusBadge from './StatusBadge';
 import ThemeToggle from './ThemeToggle';
 import NotificationBell from '../notifications/NotificationBell';
-import { Layers, LogOut, User as UserIcon, LayoutDashboard } from 'lucide-react';
+import { Layers, LogOut, LayoutDashboard } from 'lucide-react';
 
 export default function Navbar() {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
@@ -62,8 +62,8 @@ export default function Navbar() {
                       )}
                     </div>
                     <StatusBadge
-                      status={user?.accountType === 'FIRM' || (user?.organizationId && user?.role === 'CLIENT') ? 'FIRM' : user?.role}
-                      label={user?.accountType === 'FIRM' || (user?.organizationId && user?.role === 'CLIENT') ? 'Firm / Studio' : undefined}
+                      status={user?.role}
+                      label={user?.role === 'FIRM_OWNER' ? 'Firm Owner' : undefined}
                     />
                   </div>
                 </div>

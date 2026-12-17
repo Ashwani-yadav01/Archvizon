@@ -8,6 +8,12 @@ const commentSchema = new mongoose.Schema(
       required: [true, 'Project ID is required'],
       index: true
     },
+    workspaceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Workspace',
+      default: null,
+      index: true
+    },
     deliverableId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Deliverable',

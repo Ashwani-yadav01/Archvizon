@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Users, UserPlus, Trash2, X, AlertCircle, Shield, Sparkles, Check } from 'lucide-react';
+import { Users, UserPlus, Trash2, X, AlertCircle, Check } from 'lucide-react';
 import assignmentService from '../../services/assignmentService';
 import userService from '../../services/userService';
 import StatusBadge from '../common/StatusBadge';
@@ -189,7 +189,7 @@ export default function TeamAssignmentPanel({ projectId, assignments = [], servi
               </div>
               <div>
                 <h3 className="text-base font-bold text-white">Assign Team Member</h3>
-                <p className="text-xs text-slate-400">Allocate an artist or manager to this visualization brief.</p>
+                <p className="text-xs text-slate-400">Select a Visualization Artist or Project Manager from your workspace.</p>
               </div>
             </div>
 
@@ -216,7 +216,7 @@ export default function TeamAssignmentPanel({ projectId, assignments = [], servi
                     type="button"
                     onClick={() => {
                       setSelectedRole('VISUALIZATION_ARTIST');
-                      if (availableArtists.length > 0) setSelectedUser(availableArtists[0]._id);
+                      setSelectedUser(availableArtists[0]?._id || '');
                     }}
                     className={`py-2 px-3 text-xs rounded-xl border font-medium transition ${
                       selectedRole === 'VISUALIZATION_ARTIST'
@@ -230,7 +230,7 @@ export default function TeamAssignmentPanel({ projectId, assignments = [], servi
                     type="button"
                     onClick={() => {
                       setSelectedRole('PROJECT_MANAGER');
-                      if (availableManagers.length > 0) setSelectedUser(availableManagers[0]._id);
+                      setSelectedUser(availableManagers[0]?._id || '');
                     }}
                     className={`py-2 px-3 text-xs rounded-xl border font-medium transition ${
                       selectedRole === 'PROJECT_MANAGER'

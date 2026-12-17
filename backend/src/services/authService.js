@@ -1,14 +1,17 @@
 const crypto = require('crypto');
 const User = require('../models/User');
 const Organization = require('../models/Organization');
+const Workspace = require('../models/Workspace');
 const { signToken } = require('../utils/token');
 const { ROLES } = require('../constants/roles');
+const config = require('../config/env');
+const emailService = require('./emailService');
 
 class AuthService {
   /**
-   * Register a new Firm and its primary owner account atomically.
+   * Register a new Studio/Firm, its isolated Workspace, and its primary owner account.
    */
-  async registerFirm({ firmName, organizationType, name, email, password, phone, city, country }) {
+  async registerFirm({ firmName, organizationType, name, email, password, phone, city, country, accountRole }) {
     const normalizedEmail = email.trim().toLowerCase();
     const existing = await User.findOne({ email: normalizedEmail });
     if (existing) {
@@ -17,24 +20,52 @@ class AuthService {
       throw error;
     }
 
-    const passwordHash = await User.hashPassword(password);
+    const assignedRole = accountRole === ROLES.PROJECT_MANAGER ? ROLES.PROJECT_MANAGER : ROLES.FIRM_OWNER;
 
-    // 1. Create the Owner user account with CLIENT role, FIRM accountType & firm name
+    const passwordHash = await User.hashPassword(password);
+    const trimmedFirmName = firmName.trim();
+    const baseSlug =
+      trimmedFirmName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'studio';
+    const slug = `${baseSlug}-${Date.now().toString(36)}`;
+
+    // 1. Create the isolated multi-tenant Workspace
+    const workspace = new Workspace({
+      name: trimmedFirmName,
+      slug,
+      branding: {
+        brandName: trimmedFirmName,
+        logoUrl: '',
+        primaryColor: '#0284c7'
+      },
+      plan: 'FREE',
+      status: 'ACTIVE'
+    });
+    await workspace.save();
+
+    // 2. Create the primary user account scoped to the Workspace
     const user = new User({
       name: name.trim(),
       email: normalizedEmail,
       passwordHash,
-      organization: firmName.trim(),
+      organization: trimmedFirmName,
       phone: phone || '',
-      role: ROLES.CLIENT,
+      role: assignedRole,
       accountType: 'FIRM',
+      workspaceId: workspace._id,
       accountStatus: 'ACTIVE'
     });
     await user.save();
 
-    // 2. Create the Organization document
+    // Link workspace owner
+    workspace.ownerId = user._id;
+    await workspace.save();
+
+    // 3. Create the Organization document scoped to the Workspace
     const organization = new Organization({
-      name: firmName.trim(),
+      name: trimmedFirmName,
       organizationType: organizationType || 'ARCHITECTURAL_FIRM',
       contactEmail: normalizedEmail,
       phone: phone || '',
@@ -43,6 +74,7 @@ class AuthService {
         country: country || ''
       },
       ownerId: user._id,
+      workspaceId: workspace._id,
       memberIds: [user._id],
       settings: {
         defaultDeadlineDays: 14,
@@ -51,7 +83,7 @@ class AuthService {
     });
     await organization.save();
 
-    // 3. Link organizationId back to user
+    // 4. Link organizationId back to user
     user.organizationId = organization._id;
     await user.save();
 
@@ -59,52 +91,15 @@ class AuthService {
       userId: user._id.toString(),
       email: user.email,
       role: user.role,
-      accountType: user.accountType || 'FIRM'
+      accountType: 'FIRM',
+      organizationId: organization._id.toString(),
+      workspaceId: workspace._id.toString()
     });
 
     return {
       user: user.toJSON(),
       organization: organization.toObject(),
-      token
-    };
-  }
-
-  /**
-   * Register a new user.
-   * By default, public self-registration creates a CLIENT account.
-   */
-  async register({ name, email, password, organization, phone, role }) {
-    const existing = await User.findOne({ email });
-    if (existing) {
-      const error = new Error('An account with this email address already exists');
-      error.statusCode = 409;
-      throw error;
-    }
-
-    // Role safety: self-registration is strictly CLIENT unless overridden by admin context
-    const assignedRole = role && Object.values(ROLES).includes(role) ? role : ROLES.CLIENT;
-    const passwordHash = await User.hashPassword(password);
-
-    const user = await User.create({
-      name,
-      email,
-      passwordHash,
-      organization: organization || '',
-      phone: phone || '',
-      role: assignedRole,
-      accountType: 'CLIENT',
-      accountStatus: 'ACTIVE'
-    });
-
-    const token = signToken({
-      userId: user._id.toString(),
-      email: user.email,
-      role: user.role,
-      accountType: user.accountType || 'CLIENT'
-    });
-
-    return {
-      user: user.toJSON(),
+      workspace: workspace.toObject(),
       token
     };
   }
@@ -134,17 +129,16 @@ class AuthService {
     }
 
     user.lastLoginAt = new Date();
-    // Ensure accountType is populated for existing accounts with organization
-    if (!user.accountType) {
-      user.accountType = user.organizationId ? 'FIRM' : 'CLIENT';
-    }
+    user.accountType = 'FIRM';
     await user.save();
 
     const token = signToken({
       userId: user._id.toString(),
       email: user.email,
       role: user.role,
-      accountType: user.accountType || 'CLIENT'
+      accountType: 'FIRM',
+      organizationId: user.organizationId ? user.organizationId.toString() : null,
+      workspaceId: user.workspaceId ? user.workspaceId.toString() : null
     });
 
     return {
@@ -164,8 +158,12 @@ class AuthService {
       throw error;
     }
     const userObj = user.toJSON();
-    if (!userObj.accountType) {
-      userObj.accountType = userObj.organizationId ? 'FIRM' : 'CLIENT';
+    userObj.accountType = 'FIRM';
+    if (user.workspaceId) {
+      const workspace = await Workspace.findById(user.workspaceId).lean();
+      if (workspace) {
+        userObj.workspace = workspace;
+      }
     }
     return userObj;
   }
@@ -174,7 +172,8 @@ class AuthService {
    * Request password reset token
    */
   async forgotPassword(email) {
-    const user = await User.findOne({ email });
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const user = normalizedEmail ? await User.findOne({ email: normalizedEmail }) : null;
     if (!user) {
       // Return ambiguous message for security
       return { message: 'If an account exists with this email, a reset token has been generated.' };
@@ -185,9 +184,20 @@ class AuthService {
     user.resetPasswordExpires = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
     await user.save();
 
+    if (config.env === 'production') {
+      await emailService.sendPasswordResetEmail({
+        to: user.email,
+        name: user.name,
+        resetUrl: resetToken
+      });
+      return {
+        message: 'If an account exists with this email, password reset instructions have been sent.'
+      };
+    }
+
     return {
       message: 'If an account exists with this email, a reset token has been generated.',
-      resetToken // Returned in development for straightforward testing and verification
+      resetToken // Returned only in non-production environments for local testing
     };
   }
 

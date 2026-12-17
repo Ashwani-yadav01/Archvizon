@@ -1,3 +1,4 @@
+const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
 const Asset = require('../models/Asset');
@@ -7,6 +8,7 @@ const ActivityLog = require('../models/ActivityLog');
 const { ROLES } = require('../constants/roles');
 const storageService = require('./storageService');
 const config = require('../config/env');
+const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
 
 class AssetService {
   async _verifyProjectAccess(user, projectId) {
@@ -23,8 +25,10 @@ class AssetService {
       throw error;
     }
 
+    assertWorkspaceAccess(user, project, 'project');
+
     const userId = (user._id || user.id).toString();
-    const isOwner = project.clientId.toString() === userId;
+    const isOwner = project.ownerId.toString() === userId;
     const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER;
 
     if (user.role === ROLES.VISUALIZATION_ARTIST) {
@@ -44,42 +48,52 @@ class AssetService {
   }
 
   async uploadAsset(user, projectId, file, metadata = {}) {
-    const project = await this._verifyProjectAccess(user, projectId);
+    try {
+      const project = await this._verifyProjectAccess(user, projectId);
 
-    if (!file) {
-      const error = new Error('No file provided for upload');
-      error.statusCode = 400;
+      if (!file) {
+        const error = new Error('No file provided for upload');
+        error.statusCode = 400;
+        throw error;
+      }
+
+      // Relative storage key from base upload directory
+      const relativePath = path.relative(config.uploadDir, file.path).replace(/\\/g, '/');
+      await storageService.saveUploadedFile(file.path, relativePath, file.mimetype);
+
+      const asset = new Asset({
+        projectId: project._id,
+        workspaceId: project.workspaceId || user.workspaceId || null,
+        serviceRequestId: metadata.serviceRequestId && mongoose.Types.ObjectId.isValid(metadata.serviceRequestId) ? metadata.serviceRequestId : null,
+        uploadedBy: user._id || user.id,
+        storageKey: relativePath,
+        originalName: file.originalname,
+        mimeType: file.mimetype,
+        size: file.size,
+        category: metadata.category || 'SOURCE_FILE',
+        visibility: metadata.visibility || 'OWNER_VISIBLE',
+        version: 1
+      });
+
+      await asset.save();
+
+      await ActivityLog.create({
+        actorId: user._id || user.id,
+        projectId: project._id,
+        workspaceId: project.workspaceId || user.workspaceId || null,
+        action: 'ASSET_UPLOADED',
+        entityType: 'ASSET',
+        entityId: asset._id,
+        metadata: { originalName: asset.originalName, category: asset.category, size: asset.size }
+      });
+
+      return asset;
+    } catch (error) {
+      if (file?.path && fs.existsSync(file.path)) {
+        await fs.promises.unlink(file.path).catch(() => {});
+      }
       throw error;
     }
-
-    // Relative storage key from base upload directory
-    const relativePath = path.relative(config.uploadDir, file.path).replace(/\\/g, '/');
-
-    const asset = new Asset({
-      projectId: project._id,
-      serviceRequestId: metadata.serviceRequestId && mongoose.Types.ObjectId.isValid(metadata.serviceRequestId) ? metadata.serviceRequestId : null,
-      uploadedBy: user._id || user.id,
-      storageKey: relativePath,
-      originalName: file.originalname,
-      mimeType: file.mimetype,
-      size: file.size,
-      category: metadata.category || 'SOURCE_FILE',
-      visibility: metadata.visibility || 'CLIENT_VISIBLE',
-      version: 1
-    });
-
-    await asset.save();
-
-    await ActivityLog.create({
-      actorId: user._id || user.id,
-      projectId: project._id,
-      action: 'ASSET_UPLOADED',
-      entityType: 'ASSET',
-      entityId: asset._id,
-      metadata: { originalName: asset.originalName, category: asset.category, size: asset.size }
-    });
-
-    return asset;
   }
 
   async getProjectAssets(user, projectId) {
@@ -104,14 +118,12 @@ class AssetService {
     // Verify user has access to the owning project
     await this._verifyProjectAccess(user, asset.projectId);
 
-    const filePath = storageService.getFilePath(asset.storageKey);
-    if (!storageService.fileExists(asset.storageKey)) {
-      const error = new Error('Asset file is missing from storage');
-      error.statusCode = 404;
-      throw error;
-    }
+    const { filePath, stream } = await storageService.resolveReadableAsset(
+      asset.storageKey,
+      'Asset file is missing from storage'
+    );
 
-    return { asset, filePath };
+    return { asset, filePath, stream };
   }
 
   async deleteAsset(user, projectId, assetId) {
@@ -137,6 +149,7 @@ class AssetService {
     await ActivityLog.create({
       actorId: user._id || user.id,
       projectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null,
       action: 'ASSET_DELETED',
       entityType: 'ASSET',
       entityId: asset._id,
