@@ -1,102 +1,124 @@
-# Archvizon — Implementation Tracking Board (TRACK.md)
+# Archvizon — 5-Day MVP Delivery Plan (`TRACK.md`)
 
-**Status Legend:**
-- 🔴 Not Started
-- 🟡 In Progress
-- 🟢 Completed
-- ⚪ Blocked
+**Product Focus:** Revision, Scope & Change-Order Management Platform for Architectural Visualization Studios  
+**Tech Stack:** Next.js (React, Tailwind CSS) · Node.js & Express.js (`/api/v1`) · MongoDB & Mongoose  
+**Sprint Duration:** 5 Days  
+**Status Legend:** `🔴 Not Started` · `🟡 In Progress` · `🟢 Completed`
 
 ---
 
-## Overall Progress Overview
+## 1. Core Purpose (The 4 Questions Archvizon Answers)
 
-| Phase | Description | Status | Progress |
+Every feature in this 5-day build serves **one goal**: protecting visualization studios from uncontrolled revisions and unpaid extra work by answering four questions on every project:
+1. **What did we promise the client?** *(Original Agreement: budget, deliverables, included revision rounds, extra-work pricing & scope rules)*
+2. **What changes is the client requesting?** *(Uploaded renders + Pin-on-image revision requests)*
+3. **Which changes are included, and which require additional payment?** *(Studio classification + Change Order / Additional Work approval before starting extra work)*
+4. **Has the client approved the final work?** *(v1 vs. v2 comparison, decision history & final sign-off)*
+
+---
+
+## 2. Explicit Scope Boundaries
+
+### Building Now (5-Day MVP Journey)
+1. **Studio Workspace & Isolation:** Multi-tenant `Workspace` (`workspaceId`) so each studio has private branding, team, clients, projects, and agreements.
+2. **Project & Agreement Setup:** Studio defines budget, deliverables count, included revision rounds, additional camera angle rate, and major-change policy before work starts.
+3. **Private Client Review Link (`/review/[token]`):** Frictionless secure link where the client sees the project, remaining revision rounds, renders, and pending approvals without complicated signup.
+4. **Render Review & Pin-on-Image Annotations:** Studio uploads render versions (`v1`, `v2`…); client clicks directly on image locations to submit numbered revision requests.
+5. **Revision Assessment (Scope Check):** Studio classifies each request as `INCLUDED`, `ADDITIONAL_WORK` (`+₹X`), or `STUDIO_CORRECTION`.
+6. **Change Orders & Approvals:** Platform generates an **Additional Work Proposal** (`Original Price + Additional Work = Revised Price`); client clicks **Approve** or **Decline** with timestamped history before extra work begins.
+7. **Final Sign-Off & Delivery:** Client compares `v1` vs. `v2`, approves final deliverables, and downloads final high-res files with complete decision history preserved.
+
+### Explicitly NOT Building in This Release
+- ❌ 3D modeling software / Browser 3D editor (`Viewport3D` hidden/de-scoped from MVP UI)
+- ❌ Simulated auto-rendering (`RenderStudio`) or AI virtual staging (`VirtualStagingStudio`)
+- ❌ 360-degree viewer / Walkthrough player (deferred to later)
+- ❌ AI revision classification & Payment gateway (deferred to later)
+- ❌ Full accounting software, complete CRM, or video editing
+
+---
+
+## 3. 5-Day Timeline Overview
+
+| Day | Focus | Status | Core Deliverable |
 |---|---|---|---|
-| **Phase 1** | Project Restructuring, Foundation & Authentication | 🟢 Completed | 100% |
-| **Phase 2** | Core 3D Modelling Engine & Workspace | 🟢 Completed | 100% |
-| **Phase 3** | Architectural Design, Interior Design & Asset Library | 🟢 Completed | 100% |
-| **Phase 4** | Virtual Staging, Architectural Rendering & Processing | 🟢 Completed | 100% |
-| **Phase 5** | Virtual Walkthrough, Export, Integration & Product Completion | 🟢 Completed | 100% |
-| **Phase 6** | Dedicated Testing & Quality Assurance | 🟢 Completed | 100% |
+| **Day 1** | De-scope UI, `Workspace` Isolation & Project Agreement | 🟢 Completed | Hide 3D/staging tabs, add `Workspace` + `Project` agreement fields |
+| **Day 2** | Private Client Review Link & Render Version Comparison | 🟢 Completed | `/review/[token]` backend + frontend portal with `v1`/`v2` view |
+| **Day 3** | Pin-on-Image Annotations & Revision Classification | 🟢 Completed | Interactive `(x, y)` image pins + Studio Scope Assessment panel |
+| **Day 4** | Change Orders (Additional Work Proposals) & Final Approval | 🟢 Completed | `ChangeOrder` workflow, client approve/decline & final delivery |
+| **Day 5** | Dual-Studio Seed, Tests, Cloud Storage & Deployment | 🟡 In Progress | Cross-tenant tests, S3/R2 storage config, seed ready (pending live deploy) |
 
 ---
 
-## Detailed Task Breakdown
+## 4. Detailed Day-by-Day Plan
 
-### PHASE 1 — Project Restructuring, Foundation & Authentication
-- [x] Complete project audit (`PROJECT_AUDIT.md`) 🟢
-- [x] Create master implementation plan (`IMPLEMENTATION_PLAN.md`) 🟢
-- [x] Create architecture specification (`ARCHITECTURE.md`) 🟢
-- [x] Initialize tracking board (`TRACK.md`) 🟢
-- [x] Add forgot/reset password backend endpoints 🟢
-- [x] Implement project duplication & thumbnail updates in backend 🟢
-- [x] Redesign Landing Page (`/`) for 3D modeling, staging & rendering platform 🟢
-- [x] Enhance `/login` and `/register` with forgot password flow 🟢
-- [x] Redesign `/dashboard` into 3D Project Workspace with direct launch actions 🟢
-- [x] Redesign `/projects/new` to initiate 3D architectural spaces with starter templates 🟢
-- [x] Refactor `/projects/[id]` overview to host 3D platform navigation 🟢
-- [x] Verify Phase 1 deliverables & ensure all existing tests pass 🟢
+### Day 1 — Scope Reset, Multi-Tenant `Workspace` & Project Agreement
+- [x] **UI Cleanup:** Hide/remove 3D Editor, Render Studio, Virtual Staging, and Walkthrough/360° tabs from project navigation so the workspace focuses purely on Agreements, Renders, Revisions, Change Orders, and Delivery.
+- [x] **Workspace Isolation:**
+  - Create `Workspace` Mongoose model (`name`, `slug`, `branding: { brandName, logoUrl, primaryColor }`, `plan`, `status`).
+  - Add indexed `workspaceId` to `User`, `Organization`, `Project`, `Deliverable`, `Asset`, `RevisionRequest`, `Comment`, and `ActivityLog`.
+  - Enforce `workspaceId` filtering across auth middleware and services.
+- [x] **Project Agreement Schema & UI:**
+  - Add `agreement` fields to `Project`: `budget`, `currency` (default `INR` / `₹`), `agreedDeliverablesSummary`, `includedRevisionRounds`, `extraCameraAnglePrice`, `majorChangePolicy`, `scopeRules`.
+  - Update New Project / Project Brief UI so studio managers define the original agreement before starting work.
 
-### PHASE 2 — Core 3D Modelling Engine & Workspace
-- [x] Implement `Scene` Mongoose model for 3D scene persistence 🟢
-- [x] Implement `sceneService.js` and `sceneController.js` CRUD endpoints 🟢
-- [x] Register `/api/v1/scenes` routes in Express backend 🟢
-- [x] Build interactive 3D Viewport (`Viewport3D.js`) with Three.js WebGL canvas 🟢
-- [x] Implement OrbitControls (orbit, pan, zoom with limits) 🟢
-- [x] Implement TransformControls with Translate, Rotate, Scale gizmos 🟢
-- [x] Implement Raycasting object selection and box helper outlines 🟢
-- [x] Implement Ground Grid (X/Z) and 3D colored axes helpers 🟢
-- [x] Implement Viewport shading modes (Wireframe, Solid, Material, Rendered) 🟢
-- [x] Implement Top Toolbar (`TopToolbar.js`) with Save, Reopen, Export, Undo/Redo, Snapping 🟢
-- [x] Implement Left Modeling Toolbar (`ModelingToolbar.js`) with Primitives (Cube, Sphere, Cylinder, Plane, Cone) 🟢
-- [x] Implement Scene Hierarchy Outliner (`SceneHierarchy.js`) with visibility, lock, delete, rename 🟢
-- [x] Implement Right Properties Panel (`PropertiesPanel.js`) with numeric transforms & materials 🟢
-- [x] Implement Bottom Status Bar (`StatusBar.js`) with scene statistics 🟢
-- [x] Connect Frontend Editor to Backend Scene API for persistence & auto-save 🟢
+### Day 2 — Private Client Review Link (`/review/[token]`) & Render Versioning
+- [x] **Backend Review Link Endpoints:**
+  - Add `reviewToken`, `reviewLinkEnabled`, `reviewTokenCreatedAt` on `Project` (plus endpoint to generate/rotate/revoke link).
+  - Create public-scoped (token-validated) review endpoints under `/api/v1/review/:token` returning project agreement summary, revision round counter, deliverables (`v1`, `v2`…), revision requests, and pending change orders (without exposing internal studio notes).
+- [x] **Frontend Client Review Portal (`/review/[token]`):**
+  - Build clean client view showing: Agreed Price & Deliverables, Remaining Included Revision Rounds, Uploaded Renders, Version switcher / `v1` vs `v2` comparison, and Final Approval button.
 
-### PHASE 3 — Architectural Design, Interior Design & Asset Library
-- [x] Create `ArchitecturalAsset` Mongoose model & catalog data seed 🟢
-- [x] Implement `catalogService.js` & `catalogController.js` endpoints 🟢
-- [x] Register `/api/v1/catalog` routes in Express backend 🟢
-- [x] Implement Parametric Wall Builder with custom dimensions (W/H/D) 🟢
-- [x] Implement Parametric Floor & Ceiling Generator with texture tiling 🟢
-- [x] Implement Door & Window Inserters with frame definitions 🟢
-- [x] Implement Architectural Stairs & Column structures 🟢
-- [x] Implement Interior Design Asset Library Drawer (`AssetLibraryDrawer.js`) 🟢
-- [x] Populate pre-configured furniture assets (Sofas, Beds, Tables, Chairs, Lamps) 🟢
-- [x] Implement one-click asset drop & ground surface alignment 🟢
-- [x] Implement PBR Material Switcher (Hardwood, Marble, Concrete, Glass, Tiles, Metal) 🟢
+### Day 3 — Pin-on-Image Annotations & Revision Assessment
+- [x] **Extend `RevisionRequest` Model & API:**
+  - Add `pin: { x, y, locationLabel }`, `assessment: 'PENDING' | 'INCLUDED' | 'ADDITIONAL_WORK' | 'STUDIO_CORRECTION'`, `additionalCost`, `deadlineImpactDays`, `assessedBy`, `assessedAt`, `assessmentReason`.
+  - Support submitting pinned revision requests both from authenticated client accounts and `/review/[token]`.
+  - Add Studio Assessment endpoint (`PATCH /api/v1/revisions/:id/assess`) for `PROJECT_MANAGER` / `ADMIN`.
+- [x] **Frontend Pin & Scope Assessment UI:**
+  - Build interactive click-to-pin render viewer (numbered pins on image + side list of requests with location tags).
+  - Build Studio **Revision Assessment Panel** to mark each request as `Included`, `Additional Work (+₹)`, or `Studio Correction`.
 
-### PHASE 4 — Virtual Staging, Architectural Rendering & Processing
-- [x] Implement `StagingJob` Mongoose model for virtual staging requests 🟢
-- [x] Implement `stagingService.js` with real image processing provider abstraction 🟢
-- [x] Implement background job queue & status tracking for virtual staging 🟢
-- [x] Implement `stagingController.js` and `/api/v1/staging` routes with file upload 🟢
-- [x] Build Virtual Staging Studio UI (`VirtualStagingStudio.js`) 🟢
-- [x] Implement photo upload, room category & interior design style selection 🟢
-- [x] Integrate split-screen Before & After slider (`BeforeAfterComparison`) 🟢
-- [x] Implement `RenderJob` Mongoose model for architectural renders 🟢
-- [x] Implement `renderService.js` with headless rendering pipeline abstraction 🟢
-- [x] Implement `renderController.js` and `/api/v1/render` routes 🟢
-- [x] Build Architectural Rendering Studio UI (`RenderStudio.js`) 🟢
-- [x] Implement camera preset selection, lighting scenarios & resolution configuration (4K/8K) 🟢
-- [x] Implement render execution, real-time progress monitor & completed render gallery 🟢
+### Day 4 — Change Orders (Additional Work Proposals) & Final Delivery
+- [x] **New `ChangeOrder` Model & API:**
+  - Fields: `workspaceId`, `projectId`, `revisionRequestIds`, `title`, `reason`, `originalProjectPrice`, `additionalAmount`, `revisedProjectPrice`, `status` (`AWAITING_APPROVAL`, `APPROVED`, `REJECTED`), `createdBy`, `respondedByName`, `respondedAt`.
+  - Endpoints to create a Change Order from `ADDITIONAL_WORK` requests and for Client to `APPROVE` or `REJECT` (authenticated or via `/review/[token]`), recording full `ActivityLog` history and updating project commercial summary.
+- [x] **Artist Execution & Final Sign-Off:**
+  - Artists view only approved requests, upload `v2+` renders, and clients compare `v1` vs. `v2` and trigger **Final Deliverable Approval** + secure high-res download.
 
-### PHASE 5 — Virtual Walkthrough, Export, Integration & Product Completion
-- [x] Build First-Person 3D Walkthrough Mode (`WalkthroughMode.js`) 🟢
-- [x] Implement WASD / Arrow keyboard movement with sprint (Shift) 🟢
-- [x] Implement Mouse Look camera control with PointerLock API 🟢
-- [x] Implement Eye-level collision and floor height maintenance (1.7m) 🟢
-- [x] Implement on-screen walkthrough HUD & fullscreen toggle 🟢
-- [x] Implement Binary GLTF / GLB export via Three.js `GLTFExporter` 🟢
-- [x] Implement Scene JSON export from 3D modeling editor 🟢
-- [x] Complete platform navigation and unify all modules in `/projects/[id]` 🟢
-- [x] Add empty states, loading indicators, error boundaries & toast alerts 🟢
+### Day 5 — Seeding, Tests, Storage & Live Launch
+- [x] **Realistic Demo Seed (`seed.js`):**
+  - Seed **XYZ Visualizations** with *"Luxury Apartment, Gorakhpur"* (Client: *ABC Developers*, Budget: `₹50,000`, 5 exterior renders, 3 included rounds, Extra camera angle: `₹3,000`) + a second isolated studio (*Lumen 3D*) to prove tenant isolation.
+- [x] **Automated Verification:**
+  - Update and run backend Jest + Supertest suite (`npm test`) covering agreement rules, `/review/:token`, pin creation, revision classification, change-order approval, and cross-workspace `403`/`404` isolation.
+  - Run `npm run build` in `frontend/` and fix any build errors.
+- [ ] **Cloud Storage & Deploy:**
+  - [x] Configure S3 / Cloudflare R2 storage driver (`@aws-sdk/client-s3` in `storageService.js`) + transactional email notifications (`nodemailer` in `emailService.js`) for review links & change orders, plus `render.yaml` and `frontend/vercel.json` deployment blueprints.
+  - [ ] Deploy Frontend (Vercel), Backend (Render/Railway), and MongoDB Atlas with live cloud credentials so the 6-step MVP is hosted for validating with studio owners.
 
-### PHASE 6 — Dedicated Testing & Quality Assurance
-- [x] Create comprehensive `TEST_PLAN.md` 🟢
-- [x] Execute Backend automated unit & integration tests (10 test suites, 86 tests passing) 🟢
-- [x] Execute Frontend production build test (`next build` compiled cleanly) 🟢
-- [x] Create detailed `TEST_RESULTS.md` 🟢
-- [x] Create `BUG_REPORT.md` documenting resolved issues 🟢
-- [x] Generate `FINAL_PROJECT_STATUS.md` with complete architecture and execution guide 🟢
+---
+
+## 5. Product & System Architecture Documentation (`docs/product/`)
+
+- [x] `docs/product/PRODUCT_OVERVIEW.md` — Product purpose, problem statement, target market, value proposition, and core capabilities.
+- [x] `docs/product/USER_ROLES_AND_PERMISSIONS.md` — Authenticated roles (`FIRM_OWNER`, `PROJECT_MANAGER`, `VISUALIZATION_ARTIST`, `ADMIN`), `/review/[token]` client scope, permission matrix, and backend RBAC enforcement.
+- [x] `docs/product/COMPLETE_PRODUCT_WORKFLOW.md` — End-to-end project lifecycle from workspace registration through agreements, deliverables, pin reviews, Change Orders, and completion.
+- [x] `docs/product/BUSINESS_LOGIC.md` — Concept distinctions, commercial summary & round counting, revision assessment, Change Order rules, versioning, and state machine transitions.
+- [x] `docs/product/FEATURE_DOCUMENTATION.md` — Complete inventory of active MVP features and legacy/de-scoped modules.
+- [x] `docs/product/SYSTEM_ARCHITECTURE.md` — Frontend, backend, MongoDB schema relationships, storage drivers, and SMTP email integration.
+- [x] `docs/product/API_AND_DATA_FLOW.md` — Full `/api/v1` endpoint inventory and step-by-step code traces across UI, routes, middleware, controllers, services, and models.
+- [x] `docs/product/IMPLEMENTATION_STATUS.md` — Verified breakdown of implemented features, partial implementations/code discrepancies, and unimplemented capabilities.
+
+---
+
+## 6. Codebase Cleanup & Dead Code Removal (Completed)
+
+- **Deleted 6 Dead Frontend Files (~1,524 LOC removed):** `RenderStudio.js`, `VirtualStagingStudio.js`, `staging/BeforeAfterComparison.js` (duplicate of `walkthrough/BeforeAfterComparison.js`), `WalkthroughMode.js`, `renderService.js`, and `stagingService.js`, plus empty `components/rendering/` and `components/staging/` directories.
+- **Removed Unused Dependencies:** Uninstalled `@aws-sdk/s3-request-presigner` from `backend/package.json` and `clsx` + `tailwind-merge` from `frontend/package.json`.
+- **Removed Unused Imports & Exports:** Cleaned unused requires across 8 backend files and unused Lucide/React imports across 22 frontend files.
+- **Consolidated Duplicated Logic:**
+  - Unified `downloadRevisionAttachment` in `reviewController.js` onto `streamFileResponse` (fixing an unimported `fs` reference).
+  - Extracted `storageService.resolveReadableAsset` and removed unused `getPresignedUrl`, deduplicating S3/local file resolution across `assetService`, `deliverableService`, and `reviewService`.
+  - Created `backend/src/utils/revisionHelpers.js` (`resolveRevisionPin`, `normalizeChangeOrderDecision`) shared by `revisionService`, `reviewService`, and `changeOrderService`.
+  - Extracted `projectService._authorizeReviewLinkManager` shared by `generateReviewLink`, `revokeReviewLink`, and `sendReviewLinkEmail`.
+  - Extracted `downloadFileFromUrl` in `frontend/src/utils/assetUrl.js` shared by `deliverableService`, `reviewPortalService`, and `app/projects/[id]/page.js`.
+- **Intentionally Retained:** `/projects/[id]/editor` (`components/editor/*`, `sceneService.js`, `catalogService.js`) and backend `sceneRoutes`/`catalogRoutes`/`stagingRoutes`/`renderRoutes` remain active and tested by `scene.test.js`, `catalog.test.js`, and `stagingAndRendering.test.js`; `workspaceAccess.scopeFilterByWorkspace` and frontend API client wrapper methods matching active REST routes are retained.
+- **Remaining:** Live cloud deployment (Vercel / Render / MongoDB Atlas) and optional execution of the 3 MongoDB-backed test suites (`catalog.test.js`, `scene.test.js`, `stagingAndRendering.test.js`) against a live MongoDB instance.
