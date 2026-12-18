@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
   Shield,
@@ -37,16 +37,21 @@ export default function AdminDashboard({ user }) {
   const [projectSearch, setProjectSearch] = useState('');
   const [projectStatusFilter, setProjectStatusFilter] = useState('');
 
+  const userSearchRef = useRef(userSearch);
+  userSearchRef.current = userSearch;
+  const projectSearchRef = useRef(projectSearch);
+  projectSearchRef.current = projectSearch;
+
   // User action loading
   const [updatingUserId, setUpdatingUserId] = useState(null);
 
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async () => {
     setIsLoadingUsers(true);
     setError('');
     try {
       const res = await userService.getUsers({
         limit: 50,
-        search: userSearch || undefined,
+        search: userSearchRef.current || undefined,
         role: userRoleFilter || undefined
       });
       setUsers(res?.users || []);
@@ -55,15 +60,15 @@ export default function AdminDashboard({ user }) {
     } finally {
       setIsLoadingUsers(false);
     }
-  };
+  }, [userRoleFilter]);
 
-  const fetchProjects = async () => {
+  const fetchProjects = useCallback(async () => {
     setIsLoadingProjects(true);
     setError('');
     try {
       const res = await projectService.getProjects({
         limit: 50,
-        search: projectSearch || undefined,
+        search: projectSearchRef.current || undefined,
         status: projectStatusFilter || undefined
       });
       setProjects(res?.projects || []);
@@ -72,27 +77,30 @@ export default function AdminDashboard({ user }) {
     } finally {
       setIsLoadingProjects(false);
     }
-  };
+  }, [projectStatusFilter]);
 
-  const fetchHealth = async () => {
+  const fetchHealth = useCallback(async () => {
     try {
       const res = await api.get('/health');
       setHealthStatus(res.data);
     } catch (err) {
       setHealthStatus({ status: 'offline', error: err.message });
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchUsers();
+  }, [fetchUsers]);
+
+  useEffect(() => {
     fetchHealth();
-  }, [userRoleFilter]);
+  }, [fetchHealth]);
 
   useEffect(() => {
     if (activeTab === 'PROJECTS') {
       fetchProjects();
     }
-  }, [activeTab, projectStatusFilter]);
+  }, [activeTab, fetchProjects]);
 
   const handleRoleChange = async (targetUser, newRole) => {
     if (targetUser.role === newRole) return;

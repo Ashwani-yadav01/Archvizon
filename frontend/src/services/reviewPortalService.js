@@ -25,12 +25,17 @@ export const reviewPortalService = {
     return reviewFetch(`/review/${encodeURIComponent(token)}`);
   },
 
-  getPreviewUrl(token, deliverableId) {
-    return `${API_BASE_URL}/review/${encodeURIComponent(token)}/deliverables/${deliverableId}/preview`;
+  getPreviewUrl(token, deliverableId, variant = '') {
+    const base = `${API_BASE_URL}/review/${encodeURIComponent(token)}/deliverables/${deliverableId}/preview`;
+    return variant ? `${base}?variant=${encodeURIComponent(variant)}` : base;
   },
 
   getDownloadUrl(token, deliverableId) {
     return `${API_BASE_URL}/review/${encodeURIComponent(token)}/deliverables/${deliverableId}/download`;
+  },
+
+  getOriginalUrl(token, deliverableId) {
+    return `${API_BASE_URL}/review/${encodeURIComponent(token)}/deliverables/${deliverableId}/original`;
   },
 
   getRevisionAttachmentUrl(token, revisionId) {
@@ -80,6 +85,13 @@ export const reviewPortalService = {
 
   async approveDeliverable(token, deliverableId, data = {}) {
     return reviewFetch(`/review/${encodeURIComponent(token)}/deliverables/${deliverableId}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    });
+  },
+
+  async acceptAgreement(token, data = {}) {
+    return reviewFetch(`/review/${encodeURIComponent(token)}/agreement/accept`, {
       method: 'POST',
       body: JSON.stringify(data)
     });

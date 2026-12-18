@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import {
   UploadCloud,
   Eye,
@@ -13,18 +14,20 @@ import {
   Box,
   Layers,
   Sparkles,
-  Plus
+  Plus,
+  HelpCircle,
+  GitCompare
 } from 'lucide-react';
 import StatusBadge from '../common/StatusBadge';
 import deliverableService from '../../services/deliverableService';
 import revisionService from '../../services/revisionService';
-import DeliverableUploadModal from './DeliverableUploadModal';
-import DeliverablePreviewModal from './DeliverablePreviewModal';
-import DeliverableVersionList from './DeliverableVersionList';
-import RenderVersionCompareModal from './RenderVersionCompareModal';
-import RevisionRequestModal from '../revisions/RevisionRequestModal';
-import FormatLimitationsModal from '../walkthrough/FormatLimitationsModal';
-import { HelpCircle, GitCompare } from 'lucide-react';
+
+const DeliverableUploadModal = dynamic(() => import('./DeliverableUploadModal'), { ssr: false });
+const DeliverablePreviewModal = dynamic(() => import('./DeliverablePreviewModal'), { ssr: false });
+const DeliverableVersionList = dynamic(() => import('./DeliverableVersionList'), { ssr: false });
+const RenderVersionCompareModal = dynamic(() => import('./RenderVersionCompareModal'), { ssr: false });
+const RevisionRequestModal = dynamic(() => import('../revisions/RevisionRequestModal'), { ssr: false });
+const FormatLimitationsModal = dynamic(() => import('../walkthrough/FormatLimitationsModal'), { ssr: false });
 
 export default function DeliverablePanel({
   projectId,
@@ -48,13 +51,24 @@ export default function DeliverablePanel({
   const [downloadingId, setDownloadingId] = useState(null);
   const [approvingId, setApprovingId] = useState(null);
 
-  const previewDeliverable = deliverables.find((d) => d._id === previewDeliverableId) || null;
+  const previewDeliverable = useMemo(
+    () => deliverables.find((d) => d._id === previewDeliverableId) || null,
+    [deliverables, previewDeliverableId]
+  );
   const setPreviewDeliverable = (d) => setPreviewDeliverableId(d ? d._id : null);
 
-  const filteredDeliverables = deliverables.filter((d) => {
-    if (selectedType !== 'ALL' && d.deliverableType !== selectedType) return false;
-    return true;
-  });
+  const filteredDeliverables = useMemo(
+    () => deliverables.filter((d) => selectedType === 'ALL' || d.deliverableType === selectedType),
+    [deliverables, selectedType]
+  );
+
+  const imageDeliverables = useMemo(
+    () =>
+      deliverables.filter(
+        (d) => ['IMAGE_RENDER', 'STAGED_IMAGE'].includes(d.deliverableType) || d.assetId?.mimeType?.startsWith('image/')
+      ),
+    [deliverables]
+  );
 
   const handleDownload = async (deliverable) => {
     try {
@@ -153,7 +167,7 @@ export default function DeliverablePanel({
         </div>
 
         <div className="flex items-center gap-2">
-          {deliverables.filter((d) => ['IMAGE_RENDER', 'STAGED_IMAGE'].includes(d.deliverableType) || d.assetId?.mimeType?.startsWith('image/')).length >= 2 && (
+          {imageDeliverables.length >= 2 && (
             <button
               onClick={() => setIsCompareOpen(true)}
               className="px-3 py-1.5 text-sky-300 hover:text-white rounded-xl bg-sky-950/70 border border-sky-800 hover:bg-sky-900 transition flex items-center gap-1.5 text-xs font-medium"
@@ -216,7 +230,7 @@ export default function DeliverablePanel({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredDeliverables.map((deliv) => {
-            const previewUrl = deliverableService.getDeliverablePreviewUrl(deliv._id);
+            const previewUrl = deliverableService.getDeliverablePreviewUrl(deliv._id, 'thumb');
             const isImage = ['IMAGE_RENDER', 'STAGED_IMAGE'].includes(deliv.deliverableType) ||
               deliv.assetId?.mimeType?.startsWith('image/');
 
@@ -234,6 +248,8 @@ export default function DeliverablePanel({
                     <img
                       src={previewUrl}
                       alt={deliv.title}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       onError={(e) => {
                         e.target.style.display = 'none';
@@ -386,64 +402,76 @@ export default function DeliverablePanel({
       )}
 
       {/* Upload Modal (new deliverable or new version) */}
-      <DeliverableUploadModal
-        projectId={projectId}
-        serviceRequests={serviceRequests}
-        targetDeliverable={targetDeliverableForVersion}
-        isOpen={isUploadModalOpen}
-        onClose={() => {
-          setIsUploadModalOpen(false);
-          setTargetDeliverableForVersion(null);
-        }}
-        onSuccess={onDeliverablesChanged}
-      />
+      {isUploadModalOpen && (
+        <DeliverableUploadModal
+          projectId={projectId}
+          serviceRequests={serviceRequests}
+          targetDeliverable={targetDeliverableForVersion}
+          isOpen={isUploadModalOpen}
+          onClose={() => {
+            setIsUploadModalOpen(false);
+            setTargetDeliverableForVersion(null);
+          }}
+          onSuccess={onDeliverablesChanged}
+        />
+      )}
 
       {/* Full Preview Modal (with Click-to-Pin Review) */}
-      <DeliverablePreviewModal
-        deliverable={previewDeliverable}
-        revisions={revisions}
-        currency={commercialSummary?.currency || 'INR'}
-        extraCameraAnglePrice={commercialSummary?.extraCameraAnglePrice || 0}
-        isOpen={Boolean(previewDeliverable)}
-        onClose={() => setPreviewDeliverable(null)}
-        onStatusUpdated={onDeliverablesChanged}
-        canManage={canManage}
-        canPin={isOwner || canManage}
-      />
+      {previewDeliverable && (
+        <DeliverablePreviewModal
+          deliverable={previewDeliverable}
+          revisions={revisions}
+          currency={commercialSummary?.currency || 'INR'}
+          extraCameraAnglePrice={commercialSummary?.extraCameraAnglePrice || 0}
+          isOpen={Boolean(previewDeliverable)}
+          onClose={() => setPreviewDeliverable(null)}
+          onStatusUpdated={onDeliverablesChanged}
+          canManage={canManage}
+          canPin={isOwner || canManage}
+        />
+      )}
 
       {/* Version Compare Modal (v1 vs v2) */}
-      <RenderVersionCompareModal
-        versions={deliverables.filter((d) => ['IMAGE_RENDER', 'STAGED_IMAGE'].includes(d.deliverableType) || d.assetId?.mimeType?.startsWith('image/'))}
-        getImageUrl={(id) => deliverableService.getDeliverablePreviewUrl(id)}
-        isOpen={isCompareOpen}
-        onClose={() => setIsCompareOpen(false)}
-      />
+      {isCompareOpen && (
+        <RenderVersionCompareModal
+          versions={imageDeliverables}
+          getImageUrl={(id) => deliverableService.getDeliverablePreviewUrl(id)}
+          isOpen={isCompareOpen}
+          onClose={() => setIsCompareOpen(false)}
+        />
+      )}
 
       {/* Version History Modal */}
-      <DeliverableVersionList
-        deliverableId={versionHistoryId}
-        isOpen={Boolean(versionHistoryId)}
-        onClose={() => setVersionHistoryId(null)}
-        onUploadNewVersion={(target) => {
-          setTargetDeliverableForVersion(target);
-          setIsUploadModalOpen(true);
-        }}
-        canManage={canUpload}
-      />
+      {versionHistoryId && (
+        <DeliverableVersionList
+          deliverableId={versionHistoryId}
+          isOpen={Boolean(versionHistoryId)}
+          onClose={() => setVersionHistoryId(null)}
+          onUploadNewVersion={(target) => {
+            setTargetDeliverableForVersion(target);
+            setIsUploadModalOpen(true);
+          }}
+          canManage={canUpload}
+        />
+      )}
 
       {/* Revision Request Modal */}
-      <RevisionRequestModal
-        deliverable={revisionModalDeliverable}
-        isOpen={Boolean(revisionModalDeliverable)}
-        onClose={() => setRevisionModalDeliverable(null)}
-        onSuccess={onDeliverablesChanged}
-      />
+      {revisionModalDeliverable && (
+        <RevisionRequestModal
+          deliverable={revisionModalDeliverable}
+          isOpen={Boolean(revisionModalDeliverable)}
+          onClose={() => setRevisionModalDeliverable(null)}
+          onSuccess={onDeliverablesChanged}
+        />
+      )}
 
       {/* 3D & Walkthrough Format Limitations Modal */}
-      <FormatLimitationsModal
-        isOpen={isFormatGuideOpen}
-        onClose={() => setIsFormatGuideOpen(false)}
-      />
+      {isFormatGuideOpen && (
+        <FormatLimitationsModal
+          isOpen={isFormatGuideOpen}
+          onClose={() => setIsFormatGuideOpen(false)}
+        />
+      )}
     </div>
   );
 }

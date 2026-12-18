@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/clean-next.js",
     "dev": "next dev -p 3000",
+    "prebuild": "node scripts/clean-next.js",
     "build": "next build",
     "start": "next start -p 3000",
     "lint": "next lint"

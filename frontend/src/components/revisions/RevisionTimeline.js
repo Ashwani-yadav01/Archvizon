@@ -1,11 +1,13 @@
 'use client';
 
 import React, { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { RefreshCw, CheckCircle2, MessageSquare, MapPin, ShieldCheck, Paperclip } from 'lucide-react';
-import RevisionResponseModal from './RevisionResponseModal';
-import RevisionAssessmentModal from './RevisionAssessmentModal';
 import { formatMoney } from '../projects/ProjectAgreementCard';
 import projectService from '../../services/projectService';
+
+const RevisionResponseModal = dynamic(() => import('./RevisionResponseModal'), { ssr: false });
+const RevisionAssessmentModal = dynamic(() => import('./RevisionAssessmentModal'), { ssr: false });
 
 const ASSESSMENT_BADGE = {
   INCLUDED: {
@@ -226,22 +228,26 @@ export default function RevisionTimeline({
       )}
 
       {/* Response Modal */}
-      <RevisionResponseModal
-        revision={selectedRevisionForResponse}
-        isOpen={Boolean(selectedRevisionForResponse)}
-        onClose={() => setSelectedRevisionForResponse(null)}
-        onSuccess={onRevisionResponded}
-      />
+      {selectedRevisionForResponse && (
+        <RevisionResponseModal
+          revision={selectedRevisionForResponse}
+          isOpen={Boolean(selectedRevisionForResponse)}
+          onClose={() => setSelectedRevisionForResponse(null)}
+          onSuccess={onRevisionResponded}
+        />
+      )}
 
       {/* Scope Assessment Modal */}
-      <RevisionAssessmentModal
-        revision={selectedRevisionForAssessment}
-        currency={currency}
-        extraCameraAnglePrice={commercialSummary?.extraCameraAnglePrice || 0}
-        isOpen={Boolean(selectedRevisionForAssessment)}
-        onClose={() => setSelectedRevisionForAssessment(null)}
-        onSuccess={onRevisionResponded}
-      />
+      {selectedRevisionForAssessment && (
+        <RevisionAssessmentModal
+          revision={selectedRevisionForAssessment}
+          currency={currency}
+          extraCameraAnglePrice={commercialSummary?.extraCameraAnglePrice || 0}
+          isOpen={Boolean(selectedRevisionForAssessment)}
+          onClose={() => setSelectedRevisionForAssessment(null)}
+          onSuccess={onRevisionResponded}
+        />
+      )}
     </div>
   );
 }

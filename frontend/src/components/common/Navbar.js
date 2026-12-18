@@ -33,7 +33,7 @@ export default function Navbar() {
             <ThemeToggle />
 
             {isLoading ? (
-              <div className="w-24 h-8 rounded-lg bg-slate-100 dark:bg-slate-800/60 animate-pulse" />
+              <div className="w-40 sm:w-52 h-8 rounded-lg bg-slate-100 dark:bg-slate-800/60 animate-pulse" />
             ) : isAuthenticated ? (
               <div className="flex items-center gap-3 sm:gap-4">
                 <Link

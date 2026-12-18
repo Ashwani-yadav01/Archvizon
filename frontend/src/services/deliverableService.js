@@ -38,10 +38,14 @@ export const deliverableService = {
     return `${baseUrl}/deliverables/${deliverableId}/download`;
   },
 
-  getDeliverablePreviewUrl(deliverableId) {
+  getDeliverablePreviewUrl(deliverableId, variant = '') {
     const baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1').replace(/\/$/, '');
     const token = typeof window !== 'undefined' ? localStorage.getItem('archvizon_token') : null;
-    return `${baseUrl}/deliverables/${deliverableId}/preview${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    const params = new URLSearchParams();
+    if (token) params.set('token', token);
+    if (variant) params.set('variant', variant);
+    const qs = params.toString();
+    return `${baseUrl}/deliverables/${deliverableId}/preview${qs ? `?${qs}` : ''}`;
   },
 
   async downloadDeliverableFile(deliverableId, defaultFilename = 'deliverable') {

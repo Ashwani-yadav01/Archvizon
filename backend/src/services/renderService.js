@@ -6,6 +6,7 @@ const Scene = require('../models/Scene');
 const Project = require('../models/Project');
 const Assignment = require('../models/Assignment');
 const { ROLES } = require('../constants/roles');
+const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
 
 const RENDER_PRESET_CATALOG = {
   DAY: 'https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1200&q=80',
@@ -32,6 +33,8 @@ class RenderService {
       error.statusCode = 404;
       throw error;
     }
+
+    assertWorkspaceAccess(user, project, 'project');
 
     const userId = (user._id || user.id).toString();
 

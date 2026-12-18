@@ -142,8 +142,20 @@ class AssetService {
       throw error;
     }
 
-    // Delete file from disk
+    if (project.status !== 'DRAFT' && user.role !== ROLES.ADMIN) {
+      const error = new Error('Assets can only be deleted while the project is in DRAFT status');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    // Delete file and any derived variants from storage
     await storageService.deleteFile(asset.storageKey);
+    if (asset.thumbnailStorageKey) {
+      await storageService.deleteFile(asset.thumbnailStorageKey);
+    }
+    if (asset.watermarkedStorageKey) {
+      await storageService.deleteFile(asset.watermarkedStorageKey);
+    }
     await Asset.findByIdAndDelete(asset._id);
 
     await ActivityLog.create({

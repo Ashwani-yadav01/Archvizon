@@ -27,6 +27,26 @@ const assetSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Storage key is required']
     },
+    thumbnailStorageKey: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    thumbnailMimeType: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    watermarkedStorageKey: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    watermarkedMimeType: {
+      type: String,
+      trim: true,
+      default: ''
+    },
     originalName: {
       type: String,
       required: [true, 'Original filename is required']

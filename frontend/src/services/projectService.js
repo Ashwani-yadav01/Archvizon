@@ -109,6 +109,11 @@ export const projectService = {
   async sendReviewLinkEmail(projectId, data) {
     const res = await api.post(`/projects/${projectId}/review-link/send`, data);
     return res.data;
+  },
+
+  async lockAgreement(projectId) {
+    const res = await api.post(`/projects/${projectId}/agreement/lock`, {});
+    return res.data;
   }
 };
 

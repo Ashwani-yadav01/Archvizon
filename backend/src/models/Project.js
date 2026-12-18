@@ -93,6 +93,33 @@ const projectSchema = new mongoose.Schema(
       agreedAt: {
         type: Date,
         default: null
+      },
+      lockedAt: {
+        type: Date,
+        default: null
+      },
+      lockedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+        default: null
+      },
+      lockedByName: {
+        type: String,
+        trim: true,
+        default: ''
+      },
+      clientAccepted: {
+        type: Boolean,
+        default: false
+      },
+      clientAcceptedAt: {
+        type: Date,
+        default: null
+      },
+      clientAcceptedByName: {
+        type: String,
+        trim: true,
+        default: ''
       }
     },
     status: {

@@ -1,12 +1,14 @@
 'use client';
 
 import React, { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { Play, Check, AlertCircle, ArrowRight, ShieldCheck, RefreshCw } from 'lucide-react';
 import projectService from '../../services/projectService';
 import revisionService from '../../services/revisionService';
-import ClarificationModal from './ClarificationModal';
 
-export default function StatusTransitionControl({ project, onStatusChanged }) {
+const ClarificationModal = dynamic(() => import('./ClarificationModal'), { ssr: false });
+
+export default function StatusTransitionControl({ project, canManageStudio = true, onStatusChanged }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [isClarifyOpen, setIsClarifyOpen] = useState(false);
@@ -49,7 +51,21 @@ export default function StatusTransitionControl({ project, onStatusChanged }) {
 
         {/* Transition Actions */}
         <div className="flex items-center gap-2 flex-wrap">
-          {status === 'SUBMITTED' && (
+          {!canManageStudio ? (
+            <span className="text-xs text-slate-400 font-medium">
+              {status === 'DRAFT'
+                ? 'Complete your brief and submit when ready for studio review.'
+                : status === 'OWNER_REVIEW'
+                  ? 'Deliverables are ready for your review and approval below.'
+                  : status === 'APPROVED'
+                    ? 'All deliverables approved. Studio is preparing final delivery.'
+                    : status === 'COMPLETED'
+                      ? 'Project completed and final deliverables released.'
+                      : 'Studio team is actively managing this production stage.'}
+            </span>
+          ) : (
+            <>
+              {status === 'SUBMITTED' && (
             <>
               <button
                 onClick={() => handleTransition('UNDER_REVIEW', 'Production manager started brief triage')}
@@ -173,6 +189,8 @@ export default function StatusTransitionControl({ project, onStatusChanged }) {
               Project Completed
             </span>
           )}
+            </>
+          )}
         </div>
       </div>
 
@@ -183,12 +201,14 @@ export default function StatusTransitionControl({ project, onStatusChanged }) {
       )}
 
       {/* Clarification Modal */}
-      <ClarificationModal
-        projectId={project?._id}
-        isOpen={isClarifyOpen}
-        onClose={() => setIsClarifyOpen(false)}
-        onSuccess={onStatusChanged}
-      />
+      {isClarifyOpen && (
+        <ClarificationModal
+          projectId={project?._id}
+          isOpen={isClarifyOpen}
+          onClose={() => setIsClarifyOpen(false)}
+          onSuccess={onStatusChanged}
+        />
+      )}
     </div>
   );
 }

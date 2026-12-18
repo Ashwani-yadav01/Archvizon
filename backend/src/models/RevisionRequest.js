@@ -89,6 +89,10 @@ const revisionRequestSchema = new mongoose.Schema(
       trim: true,
       default: ''
     },
+    exceededIncludedRounds: {
+      type: Boolean,
+      default: false
+    },
     changeOrderId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'ChangeOrder',

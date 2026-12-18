@@ -94,7 +94,8 @@ class DeliverableController {
       const fileDetails = await deliverableService.getDeliverableStreamDetails(
         req.user,
         req.params.id,
-        true
+        true,
+        { variant: req.query.variant }
       );
 
       return streamFileResponse({

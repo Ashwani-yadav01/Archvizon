@@ -68,8 +68,38 @@ class ProjectService {
         : (base.clientName || ''),
       agreedAt: rawAgreement.agreedAt !== undefined
         ? (rawAgreement.agreedAt ? new Date(rawAgreement.agreedAt) : null)
-        : (base.agreedAt || (budget > 0 || agreedDeliverablesSummary ? new Date() : null))
+        : (base.agreedAt || (budget > 0 || agreedDeliverablesSummary ? new Date() : null)),
+      lockedAt: base.lockedAt || null,
+      lockedBy: base.lockedBy || null,
+      lockedByName: base.lockedByName || '',
+      clientAccepted: Boolean(base.clientAccepted),
+      clientAcceptedAt: base.clientAcceptedAt || null,
+      clientAcceptedByName: base.clientAcceptedByName || ''
     };
+  }
+
+  _computeAgreementDiff(beforeRaw = {}, afterRaw = {}) {
+    const before = beforeRaw && typeof beforeRaw.toObject === 'function' ? beforeRaw.toObject() : (beforeRaw || {});
+    const after = afterRaw && typeof afterRaw.toObject === 'function' ? afterRaw.toObject() : (afterRaw || {});
+    const trackedFields = [
+      'budget',
+      'currency',
+      'agreedDeliverablesSummary',
+      'includedRevisionRounds',
+      'extraCameraAnglePrice',
+      'majorChangePolicy',
+      'scopeRules',
+      'clientName'
+    ];
+    const diff = {};
+    for (const key of trackedFields) {
+      const prevVal = before[key] ?? null;
+      const nextVal = after[key] ?? null;
+      if (JSON.stringify(prevVal) !== JSON.stringify(nextVal)) {
+        diff[key] = { before: prevVal, after: nextVal };
+      }
+    }
+    return diff;
   }
 
   /**
@@ -478,8 +508,28 @@ class ProjectService {
       throw error;
     }
 
+    let agreementDiff = {};
     if (updateData.agreement !== undefined) {
+      if (project.agreement?.lockedAt && user.role !== ROLES.ADMIN) {
+        const error = new Error(
+          'Project agreement is locked after sign-off. Only an Administrator can edit locked terms or issue a Change Order.'
+        );
+        error.statusCode = 403;
+        throw error;
+      }
+      const previousAgreementSnapshot =
+        project.agreement && typeof project.agreement.toObject === 'function'
+          ? project.agreement.toObject()
+          : { ...(project.agreement || {}) };
       updateData.agreement = this._normalizeAgreement(updateData.agreement, project.agreement);
+      agreementDiff = this._computeAgreementDiff(previousAgreementSnapshot, updateData.agreement);
+    }
+
+    const fieldDiffs = {};
+    for (const key of ['name', 'description', 'propertyType', 'deadline', 'status']) {
+      if (updateData[key] !== undefined && String(updateData[key]) !== String(project[key])) {
+        fieldDiffs[key] = { before: project[key] ?? null, after: updateData[key] };
+      }
     }
 
     Object.assign(project, updateData);
@@ -487,13 +537,127 @@ class ProjectService {
 
     await ActivityLog.create({
       actorId: user._id || user.id,
+      actorName: user.name || '',
       projectId: project._id,
       workspaceId: project.workspaceId || user.workspaceId || null,
       action: 'PROJECT_UPDATED',
       entityType: 'PROJECT',
       entityId: project._id,
-      metadata: { updatedFields: Object.keys(updateData) }
+      metadata: {
+        updatedFields: Object.keys(updateData),
+        ...(Object.keys(fieldDiffs).length > 0 ? { diff: fieldDiffs } : {}),
+        ...(Object.keys(agreementDiff).length > 0 ? { agreementDiff } : {})
+      }
     });
+
+    return project;
+  }
+
+  /**
+   * Lock project commercial agreement & optionally record client acceptance
+   */
+  async lockAgreement(user, projectId) {
+    if (!mongoose.Types.ObjectId.isValid(projectId)) {
+      const error = new Error('Invalid project ID format');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const project = await Project.findById(projectId);
+    if (!project) {
+      const error = new Error('Project not found');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    assertWorkspaceAccess(user, project, 'project');
+
+    const userId = (user._id || user.id).toString();
+    const isOwner =
+      project.ownerId.toString() === userId ||
+      Boolean(
+        user.organizationId &&
+          project.organizationId &&
+          project.organizationId.toString() === user.organizationId.toString()
+      );
+    const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER;
+
+    if (!isOwner && !isStaff) {
+      const error = new Error('Access denied: Only project owners or studio managers can lock the agreement');
+      error.statusCode = 403;
+      throw error;
+    }
+
+    if (project.agreement?.lockedAt && (user.role !== ROLES.FIRM_OWNER || project.agreement?.clientAccepted)) {
+      const error = new Error('Project agreement is already locked');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const baseAgreement = this._normalizeAgreement({}, project.agreement) || {
+      budget: 0,
+      currency: 'INR',
+      agreedDeliverablesSummary: '',
+      includedRevisionRounds: 2,
+      extraCameraAnglePrice: 0,
+      majorChangePolicy: '',
+      scopeRules: [],
+      clientName: ''
+    };
+
+    const now = new Date();
+    const actorName = user.name || (isOwner ? 'Client Owner' : 'Studio Manager');
+    const previousLockedAt = project.agreement?.lockedAt || null;
+    const previousClientAccepted = Boolean(project.agreement?.clientAccepted);
+
+    project.agreement = {
+      ...baseAgreement,
+      agreedAt: baseAgreement.agreedAt || now,
+      lockedAt: previousLockedAt || now,
+      lockedBy: project.agreement?.lockedBy || user._id || user.id,
+      lockedByName: project.agreement?.lockedByName || actorName,
+      clientAccepted: isOwner ? true : previousClientAccepted,
+      clientAcceptedAt: isOwner ? now : (project.agreement?.clientAcceptedAt || null),
+      clientAcceptedByName: isOwner ? actorName : (project.agreement?.clientAcceptedByName || '')
+    };
+
+    await project.save();
+
+    await ActivityLog.create({
+      actorId: user._id || user.id,
+      actorName,
+      projectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null,
+      action: isOwner ? 'AGREEMENT_ACCEPTED' : 'AGREEMENT_LOCKED',
+      entityType: 'PROJECT',
+      entityId: project._id,
+      metadata: {
+        diff: {
+          lockedAt: { before: previousLockedAt, after: project.agreement.lockedAt },
+          clientAccepted: { before: previousClientAccepted, after: project.agreement.clientAccepted }
+        },
+        lockedByName: project.agreement.lockedByName,
+        clientAcceptedByName: project.agreement.clientAcceptedByName
+      }
+    });
+
+    if (isOwner) {
+      await notificationService.notifyStaff({
+        type: 'STATUS_CHANGED',
+        title: `Agreement Signed Off: ${project.name}`,
+        message: `${actorName} accepted and locked the commercial agreement for ${project.name}.`,
+        relatedProjectId: project._id,
+        workspaceId: project.workspaceId || user.workspaceId || null
+      });
+    } else if (project.ownerId) {
+      await notificationService.createNotification({
+        recipientId: project.ownerId,
+        type: 'STATUS_CHANGED',
+        title: `Agreement Baseline Locked: ${project.name}`,
+        message: `${actorName} locked the project scope baseline for ${project.name}.`,
+        relatedProjectId: project._id
+      });
+    }
 
     return project;
   }
@@ -606,6 +770,22 @@ class ProjectService {
 
     if (!isStaff && !isOwner) {
       const error = new Error('Access denied: You do not have permission to update project status');
+      error.statusCode = 403;
+      throw error;
+    }
+
+    const STUDIO_ONLY_TARGET_STATUSES = [
+      PROJECT_STATUSES.UNDER_REVIEW,
+      PROJECT_STATUSES.AWAITING_INFORMATION,
+      PROJECT_STATUSES.ASSIGNED,
+      PROJECT_STATUSES.IN_PROGRESS,
+      PROJECT_STATUSES.INTERNAL_REVIEW,
+      PROJECT_STATUSES.OWNER_REVIEW,
+      PROJECT_STATUSES.COMPLETED
+    ];
+
+    if (user.role === ROLES.FIRM_OWNER && STUDIO_ONLY_TARGET_STATUSES.includes(status)) {
+      const error = new Error(`Access denied: Clients cannot transition project status to '${status}'`);
       error.statusCode = 403;
       throw error;
     }

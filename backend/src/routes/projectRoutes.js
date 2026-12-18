@@ -38,6 +38,7 @@ router
 router.post('/:id/submit', projectController.submitProject);
 router.post('/:id/duplicate', projectController.duplicateProject);
 router.patch('/:id/thumbnail', projectController.updateThumbnail);
+router.post('/:id/agreement/lock', projectController.lockAgreement);
 
 // Private client review link management
 router

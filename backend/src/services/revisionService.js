@@ -11,7 +11,7 @@ const { PROJECT_STATUSES, isValidTransition } = require('../constants/projectSta
 const notificationService = require('./notificationService');
 const emailService = require('./emailService');
 const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
-const { resolveRevisionPin } = require('../utils/revisionHelpers');
+const { resolveRevisionPin, getLatestDeliverablePerTrack, evaluateRevisionRoundLimit } = require('../utils/revisionHelpers');
 
 class RevisionService {
   /**
@@ -97,6 +97,9 @@ class RevisionService {
       throw error;
     }
 
+    // Evaluate included revision rounds limit
+    const limitResult = await evaluateRevisionRoundLimit(project, deliverable._id);
+
     // Create RevisionRequest
     const revision = new RevisionRequest({
       deliverableId: deliverable._id,
@@ -106,7 +109,10 @@ class RevisionService {
       requestedByName: user.name || '',
       description: description.trim(),
       ...(normalizedPin ? { pin: normalizedPin, pinNumber } : {}),
-      assessment: 'PENDING',
+      assessment: limitResult.assessment,
+      additionalCost: limitResult.additionalCost,
+      assessmentReason: limitResult.assessmentReason,
+      exceededIncludedRounds: limitResult.exceededIncludedRounds,
       status: 'OPEN'
     });
 
@@ -484,13 +490,14 @@ class RevisionService {
     deliverable.approvedAt = new Date();
     await deliverable.save();
 
-    // Check if all deliverables for this project are now approved
+    // Check if all latest deliverable tracks for this project are now approved
     const allDeliverables = await Deliverable.find({
       projectId: project._id,
       reviewStatus: { $ne: 'PENDING_INTERNAL_REVIEW' }
-    }).select('reviewStatus');
+    }).select('parentDeliverableId version reviewStatus createdAt');
 
-    const allApproved = allDeliverables.length > 0 && allDeliverables.every((d) => d.reviewStatus === 'APPROVED');
+    const latestTracks = getLatestDeliverablePerTrack(allDeliverables);
+    const allApproved = latestTracks.length > 0 && latestTracks.every((d) => d.reviewStatus === 'APPROVED');
 
     if (allApproved && project.status === PROJECT_STATUSES.OWNER_REVIEW && isValidTransition(project.status, PROJECT_STATUSES.APPROVED)) {
       project.status = PROJECT_STATUSES.APPROVED;
@@ -578,8 +585,9 @@ class RevisionService {
       throw error;
     }
 
-    // Validation: All deliverables must be approved
-    const unapproved = deliverables.filter((d) => d.reviewStatus !== 'APPROVED');
+    // Validation: All latest deliverable tracks must be approved
+    const latestTracks = getLatestDeliverablePerTrack(deliverables);
+    const unapproved = latestTracks.filter((d) => d.reviewStatus !== 'APPROVED');
     if (unapproved.length > 0) {
       const error = new Error(`Cannot complete project: ${unapproved.length} deliverable(s) remain unapproved`);
       error.statusCode = 400;

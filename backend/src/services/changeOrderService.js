@@ -266,6 +266,16 @@ class ChangeOrderService {
     changeOrder.responseNotes = String(responseNotes || '').trim();
     await changeOrder.save();
 
+    let previousDeadline = null;
+    let newDeadline = null;
+    const impactDays = Number(changeOrder.deadlineImpactDays || 0);
+    if (normalizedDecision === 'APPROVED' && impactDays > 0 && project.deadline && typeof project.save === 'function') {
+      previousDeadline = new Date(project.deadline);
+      newDeadline = new Date(previousDeadline.getTime() + impactDays * 86400000);
+      project.deadline = newDeadline;
+      await project.save();
+    }
+
     await notificationService.notifyStaff({
       type: 'CHANGE_ORDER_RESPONDED',
       title: `Change Order ${normalizedDecision}: ${changeOrder.title}`,
@@ -320,7 +330,8 @@ class ChangeOrderService {
         additionalAmount: changeOrder.additionalAmount,
         revisedProjectPrice: changeOrder.revisedProjectPrice,
         decision: normalizedDecision,
-        responseNotes: changeOrder.responseNotes
+        responseNotes: changeOrder.responseNotes,
+        ...(newDeadline ? { previousDeadline, newDeadline, deadlineImpactDays: impactDays } : {})
       }
     });
 

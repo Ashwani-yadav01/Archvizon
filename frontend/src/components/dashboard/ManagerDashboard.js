@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   Inbox,
@@ -9,21 +10,27 @@ import {
   AlertCircle,
   Users,
   Search,
-  Filter,
   ArrowRight,
   ExternalLink,
   Building,
   Calendar,
   CheckCircle2,
   RefreshCw,
-  Plus
+  Plus,
+  BarChart3,
+  Building2,
+  FolderKanban
 } from 'lucide-react';
 import StatusBadge from '../common/StatusBadge';
 import projectService from '../../services/projectService';
-import ClarificationModal from '../projects/ClarificationModal';
-import AnalyticsDashboard from '../analytics/AnalyticsDashboard';
-import OrganizationWorkspace from '../organization/OrganizationWorkspace';
-import { BarChart3, Building2, FolderKanban } from 'lucide-react';
+
+const ClarificationModal = dynamic(() => import('../projects/ClarificationModal'), { ssr: false });
+const AnalyticsDashboard = dynamic(() => import('../analytics/AnalyticsDashboard'), {
+  loading: () => <div className="arch-card p-12 text-center text-xs text-slate-400">Loading analytics...</div>
+});
+const OrganizationWorkspace = dynamic(() => import('../organization/OrganizationWorkspace'), {
+  loading: () => <div className="arch-card p-12 text-center text-xs text-slate-400">Loading workspace...</div>
+});
 
 export default function ManagerDashboard({ user }) {
   const [mainSection, setMainSection] = useState('QUEUE');
@@ -38,7 +45,7 @@ export default function ManagerDashboard({ user }) {
   const [clarifyProjectId, setClarifyProjectId] = useState(null);
   const [isClarifyOpen, setIsClarifyOpen] = useState(false);
 
-  const fetchProjects = async () => {
+  const fetchProjects = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
@@ -50,11 +57,11 @@ export default function ManagerDashboard({ user }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchProjects();
-  }, []);
+  }, [fetchProjects]);
 
   const handleStartReview = async (projectId) => {
     try {
@@ -74,29 +81,67 @@ export default function ManagerDashboard({ user }) {
   };
 
   // Metrics calculation
-  const incomingCount = projects.filter((p) => p.status === 'SUBMITTED').length;
-  const underReviewCount = projects.filter((p) => p.status === 'UNDER_REVIEW').length;
-  const awaitingInfoCount = projects.filter((p) => p.status === 'AWAITING_INFORMATION').length;
-  const inProductionCount = projects.filter((p) => ['ASSIGNED', 'IN_PROGRESS', 'INTERNAL_REVIEW'].includes(p.status)).length;
-  const ownerReviewCount = projects.filter((p) => ['OWNER_REVIEW', 'REVISION_REQUESTED'].includes(p.status)).length;
-  const completedCount = projects.filter((p) => ['APPROVED', 'COMPLETED'].includes(p.status)).length;
+  const {
+    incomingCount,
+    underReviewCount,
+    awaitingInfoCount,
+    inProductionCount,
+    ownerReviewCount,
+    completedCount,
+    triageProjects
+  } = useMemo(() => {
+    let incoming = 0;
+    let underReview = 0;
+    let awaitingInfo = 0;
+    let inProduction = 0;
+    let ownerReview = 0;
+    let completed = 0;
+    const triage = [];
 
-  // Filter triage items: SUBMITTED or UNDER_REVIEW
-  const triageProjects = projects.filter((p) => p.status === 'SUBMITTED' || p.status === 'UNDER_REVIEW');
+    for (const p of projects) {
+      if (p.status === 'SUBMITTED') {
+        incoming++;
+        triage.push(p);
+      } else if (p.status === 'UNDER_REVIEW') {
+        underReview++;
+        triage.push(p);
+      } else if (p.status === 'AWAITING_INFORMATION') {
+        awaitingInfo++;
+      } else if (p.status === 'ASSIGNED' || p.status === 'IN_PROGRESS' || p.status === 'INTERNAL_REVIEW') {
+        inProduction++;
+      } else if (p.status === 'OWNER_REVIEW' || p.status === 'REVISION_REQUESTED') {
+        ownerReview++;
+      } else if (p.status === 'APPROVED' || p.status === 'COMPLETED') {
+        completed++;
+      }
+    }
+
+    return {
+      incomingCount: incoming,
+      underReviewCount: underReview,
+      awaitingInfoCount: awaitingInfo,
+      inProductionCount: inProduction,
+      ownerReviewCount: ownerReview,
+      completedCount: completed,
+      triageProjects: triage
+    };
+  }, [projects]);
 
   // Filtered projects for the full workspace table
-  const filteredProjects = projects.filter((p) => {
-    if (statusFilter !== 'ALL' && p.status !== statusFilter) return false;
-    if (propertyTypeFilter !== 'ALL' && p.propertyType !== propertyTypeFilter) return false;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      const matchName = p.name?.toLowerCase().includes(q);
-      const matchCode = p.projectCode?.toLowerCase().includes(q);
-      const matchOwner = p.ownerId?.name?.toLowerCase().includes(q);
-      if (!matchName && !matchCode && !matchOwner) return false;
-    }
-    return true;
-  });
+  const filteredProjects = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return projects.filter((p) => {
+      if (statusFilter !== 'ALL' && p.status !== statusFilter) return false;
+      if (propertyTypeFilter !== 'ALL' && p.propertyType !== propertyTypeFilter) return false;
+      if (q) {
+        const matchName = p.name?.toLowerCase().includes(q);
+        const matchCode = p.projectCode?.toLowerCase().includes(q);
+        const matchOwner = p.ownerId?.name?.toLowerCase().includes(q);
+        if (!matchName && !matchCode && !matchOwner) return false;
+      }
+      return true;
+    });
+  }, [projects, statusFilter, propertyTypeFilter, search]);
 
   return (
     <div className="space-y-8">
@@ -447,15 +492,17 @@ export default function ManagerDashboard({ user }) {
       )}
 
       {/* Clarification Modal */}
-      <ClarificationModal
-        projectId={clarifyProjectId}
-        isOpen={isClarifyOpen}
-        onClose={() => {
-          setIsClarifyOpen(false);
-          setClarifyProjectId(null);
-        }}
-        onSuccess={fetchProjects}
-      />
+      {isClarifyOpen && (
+        <ClarificationModal
+          projectId={clarifyProjectId}
+          isOpen={isClarifyOpen}
+          onClose={() => {
+            setIsClarifyOpen(false);
+            setClarifyProjectId(null);
+          }}
+          onSuccess={fetchProjects}
+        />
+      )}
     </div>
   );
 }

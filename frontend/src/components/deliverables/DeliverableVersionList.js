@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { History, Download, Eye, UploadCloud, X, Clock, User } from 'lucide-react';
 import StatusBadge from '../common/StatusBadge';
 import deliverableService from '../../services/deliverableService';
-import DeliverablePreviewModal from './DeliverablePreviewModal';
+
+const DeliverablePreviewModal = dynamic(() => import('./DeliverablePreviewModal'), { ssr: false });
 
 export default function DeliverableVersionList({
   deliverableId,
@@ -18,13 +20,7 @@ export default function DeliverableVersionList({
   const [error, setError] = useState('');
   const [previewingDeliverable, setPreviewingDeliverable] = useState(null);
 
-  React.useEffect(() => {
-    if (isOpen && deliverableId) {
-      loadVersionHistory();
-    }
-  }, [isOpen, deliverableId]);
-
-  const loadVersionHistory = async () => {
+  const loadVersionHistory = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
@@ -35,7 +31,13 @@ export default function DeliverableVersionList({
     } finally {
       setLoading(false);
     }
-  };
+  }, [deliverableId]);
+
+  useEffect(() => {
+    if (isOpen && deliverableId) {
+      loadVersionHistory();
+    }
+  }, [isOpen, deliverableId, loadVersionHistory]);
 
   if (!isOpen) return null;
 

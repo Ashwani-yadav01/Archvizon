@@ -5,6 +5,7 @@ const StagingJob = require('../models/StagingJob');
 const Project = require('../models/Project');
 const Assignment = require('../models/Assignment');
 const { ROLES } = require('../constants/roles');
+const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
 
 // Curated high-resolution staged interior visualizations mapped by room & design style
 const STAGED_CATALOG = {
@@ -82,6 +83,8 @@ class StagingService {
       error.statusCode = 404;
       throw error;
     }
+
+    assertWorkspaceAccess(user, project, 'project');
 
     const userId = (user._id || user.id).toString();
 

@@ -271,7 +271,7 @@ async function seedDatabase() {
         serviceRequestId: srv._id,
         assignedTo: xyzArtist._id,
         assignedBy: xyzPM._id,
-        roleOnProject: 'LEAD_ARTIST'
+        roleOnProject: 'VISUALIZATION_ARTIST'
       });
 
       // Create v1 and v2 render files

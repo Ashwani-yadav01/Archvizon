@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   Plus,
@@ -25,8 +26,11 @@ import {
 } from 'lucide-react';
 import StatusBadge from '../common/StatusBadge';
 import projectService from '../../services/projectService';
-import OrganizationWorkspace from '../organization/OrganizationWorkspace';
 import { getAssetUrl } from '../../utils/assetUrl';
+
+const OrganizationWorkspace = dynamic(() => import('../organization/OrganizationWorkspace'), {
+  loading: () => <div className="arch-card p-12 text-center text-xs text-slate-400">Loading workspace...</div>
+});
 
 export default function FirmDashboard({ user }) {
   const [activeTab, setActiveTab] = useState('PROJECTS');
@@ -43,7 +47,7 @@ export default function FirmDashboard({ user }) {
   const [newName, setNewName] = useState('');
   const [renamingLoading, setRenamingLoading] = useState(false);
 
-  const fetchProjects = async () => {
+  const fetchProjects = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
@@ -55,11 +59,11 @@ export default function FirmDashboard({ user }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchProjects();
-  }, []);
+  }, [fetchProjects]);
 
   const handleDuplicate = async (projectId, e) => {
     e.preventDefault();
@@ -120,14 +124,17 @@ export default function FirmDashboard({ user }) {
     }
   };
 
-  const filteredProjects = projects.filter((p) => {
-    const matchesSearch =
-      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (p.projectCode && p.projectCode.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (p.description && p.description.toLowerCase().includes(searchQuery.toLowerCase()));
-    const matchesType = propertyFilter === 'ALL' || p.propertyType === propertyFilter;
-    return matchesSearch && matchesType;
-  });
+  const filteredProjects = useMemo(() => {
+    const q = searchQuery.toLowerCase();
+    return projects.filter((p) => {
+      const matchesSearch =
+        p.name.toLowerCase().includes(q) ||
+        (p.projectCode && p.projectCode.toLowerCase().includes(q)) ||
+        (p.description && p.description.toLowerCase().includes(q));
+      const matchesType = propertyFilter === 'ALL' || p.propertyType === propertyFilter;
+      return matchesSearch && matchesType;
+    });
+  }, [projects, searchQuery, propertyFilter]);
 
   return (
     <div className="space-y-8">
@@ -405,6 +412,8 @@ export default function FirmDashboard({ user }) {
                         <img
                           src={getAssetUrl(project.thumbnailUrl)}
                           alt={project.name}
+                          loading="lazy"
+                          decoding="async"
                           className="w-full h-full object-cover"
                         />
                       ) : (

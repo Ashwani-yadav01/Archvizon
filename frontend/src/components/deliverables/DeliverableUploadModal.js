@@ -244,7 +244,7 @@ export default function DeliverableUploadModal({
                   <>
                     <p className="text-xs font-medium text-slate-300">Click to select deliverable file</p>
                     <p className="text-[11px] text-slate-500 mt-1">
-                      Supports JPG, PNG, WEBP, MP4, MOV, OBJ, GLB (up to 500MB)
+                      Supports JPG, PNG, WEBP, MP4, MOV, OBJ, GLB (up to {process.env.NEXT_PUBLIC_MAX_UPLOAD_SIZE_MB || 50}MB)
                     </p>
                   </>
                 )}

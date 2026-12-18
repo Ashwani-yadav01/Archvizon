@@ -10,7 +10,8 @@ import {
   Edit3,
   Check,
   X,
-  AlertTriangle
+  AlertTriangle,
+  Lock
 } from 'lucide-react';
 import projectService from '../../services/projectService';
 
@@ -28,10 +29,21 @@ export function formatMoney(amount, currency = 'INR') {
   return `${symbol}${num.toLocaleString('en-IN')}`;
 }
 
-export default function ProjectAgreementCard({ project, canEdit = false, hideFinancials = false, onAgreementUpdated }) {
+export default function ProjectAgreementCard({
+  project,
+  canEdit = false,
+  canLock = false,
+  isAdmin = false,
+  hideFinancials = false,
+  onAgreementUpdated
+}) {
   const agreement = project?.agreement || {};
+  const isLocked = Boolean(agreement.lockedAt);
+  const canModifyAgreement = canEdit && (!isLocked || isAdmin);
+  const canTriggerLock = canLock && (!isLocked || !agreement.clientAccepted);
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [locking, setLocking] = useState(false);
   const [error, setError] = useState('');
 
   const [form, setForm] = useState({
@@ -94,6 +106,22 @@ export default function ProjectAgreementCard({ project, canEdit = false, hideFin
     }
   };
 
+  const handleLockAgreement = async () => {
+    if (!window.confirm('Lock this agreement baseline? Once locked, scope edits require a Change Order or Administrator override.')) {
+      return;
+    }
+    try {
+      setLocking(true);
+      setError('');
+      await projectService.lockAgreement(project._id);
+      if (onAgreementUpdated) await onAgreementUpdated();
+    } catch (err) {
+      setError(err?.response?.data?.message || err.message || 'Failed to lock agreement');
+    } finally {
+      setLocking(false);
+    }
+  };
+
   const scopeRules = Array.isArray(agreement.scopeRules) ? agreement.scopeRules : [];
   const hasAgreement =
     Number(agreement.budget || 0) > 0 ||
@@ -122,16 +150,35 @@ export default function ProjectAgreementCard({ project, canEdit = false, hideFin
           </div>
         </div>
 
-        {canEdit && !isEditing && (
-          <button
-            type="button"
-            onClick={openEditor}
-            className="arch-button-secondary text-xs py-1.5 px-3 flex items-center gap-1.5 self-start sm:self-auto"
-          >
-            <Edit3 className="w-3.5 h-3.5 text-sky-400" />
-            <span>{hasAgreement ? 'Edit Agreement' : 'Define Agreement'}</span>
-          </button>
-        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          {isLocked && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-950/70 border border-emerald-700/70 text-emerald-300">
+              <Lock className="w-3 h-3" />
+              {agreement.clientAccepted ? 'Locked & Client Accepted' : 'Baseline Locked'}
+            </span>
+          )}
+          {canTriggerLock && !isEditing && !hideFinancials && (
+            <button
+              type="button"
+              onClick={handleLockAgreement}
+              disabled={locking}
+              className="px-3 py-1.5 text-xs font-medium rounded-xl bg-emerald-950/70 border border-emerald-700 text-emerald-300 hover:bg-emerald-900/70 transition flex items-center gap-1.5"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>{locking ? 'Locking...' : isLocked ? 'Accept Baseline' : 'Lock Agreement'}</span>
+            </button>
+          )}
+          {canModifyAgreement && !isEditing && (
+            <button
+              type="button"
+              onClick={openEditor}
+              className="arch-button-secondary text-xs py-1.5 px-3 flex items-center gap-1.5 self-start sm:self-auto"
+            >
+              <Edit3 className="w-3.5 h-3.5 text-sky-400" />
+              <span>{hasAgreement ? 'Edit Agreement' : 'Define Agreement'}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {isEditing ? (

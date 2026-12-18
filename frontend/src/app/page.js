@@ -1,21 +1,15 @@
-'use client';
-
 import React from 'react';
-import Link from 'next/link';
-import { useAuth } from '../contexts/AuthContext';
+import HomeHeroActions from '../components/home/HomeHeroActions';
 import {
   FileCheck2,
   MapPin,
   FilePlus2,
-  ArrowRight,
   CheckCircle2,
   GitCompare,
   Link2
 } from 'lucide-react';
 
 export default function Home() {
-  const { isAuthenticated } = useAuth();
-
   return (
     <div className="flex flex-col">
       {/* Hero Section */}
@@ -38,38 +32,7 @@ export default function Home() {
             Lock original project agreements, share frictionless client review links, collect numbered pin-on-image feedback, classify out-of-scope requests into approved Change Orders, and deliver final high-res renders with full audit history.
           </p>
 
-          <div className="mt-10 flex flex-col sm:flex-row gap-4 justify-center items-center">
-            {isAuthenticated ? (
-              <>
-                <Link
-                  href="/dashboard"
-                  className="arch-button-primary text-base !py-3.5 !px-8 shadow-xl shadow-sky-600/30 flex items-center gap-2"
-                >
-                  <span>Open Studio Dashboard</span>
-                  <ArrowRight className="w-4 h-4 ml-1" />
-                </Link>
-                <Link
-                  href="/projects/new"
-                  className="arch-button-secondary text-base !py-3.5 !px-8 flex items-center gap-2"
-                >
-                  <span>New Project &amp; Agreement</span>
-                </Link>
-              </>
-            ) : (
-              <>
-                <Link
-                  href="/register"
-                  className="arch-button-primary text-base !py-3.5 !px-8 shadow-xl shadow-sky-600/30 flex items-center gap-2"
-                >
-                  <span>Create Studio Workspace</span>
-                  <ArrowRight className="w-4 h-4 ml-1" />
-                </Link>
-                <Link href="/login" className="arch-button-secondary text-base !py-3.5 !px-8">
-                  Sign In
-                </Link>
-              </>
-            )}
-          </div>
+          <HomeHeroActions />
 
           {/* 4 Core Questions Strip */}
           <div className="mt-16 grid grid-cols-2 md:grid-cols-4 gap-6 max-w-4xl mx-auto pt-8 border-t border-slate-200 dark:border-slate-800/60">

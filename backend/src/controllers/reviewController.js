@@ -16,7 +16,8 @@ class ReviewController {
     try {
       const fileDetails = await reviewService.getReviewDeliverableStream(
         req.params.token,
-        req.params.deliverableId
+        req.params.deliverableId,
+        { isPreview: true, variant: req.query.variant }
       );
 
       return streamFileResponse({
@@ -119,6 +120,41 @@ class ReviewController {
         req.body || {}
       );
       return sendSuccess(res, 200, 'Deliverable approved successfully', { deliverable });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async acceptAgreement(req, res, next) {
+    try {
+      const agreement = await reviewService.acceptAgreementViaToken(
+        req.params.token,
+        req.body || {}
+      );
+      return sendSuccess(res, 200, 'Project agreement accepted and locked', { agreement });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async streamOriginalDeliverable(req, res, next) {
+    try {
+      const fileDetails = await reviewService.getOriginalAssetStream(
+        req.params.token,
+        req.params.deliverableId
+      );
+
+      return streamFileResponse({
+        res,
+        next,
+        filePath: fileDetails.filePath,
+        stream: fileDetails.stream,
+        mimeType: fileDetails.mimeType,
+        disposition: 'inline',
+        originalName: fileDetails.originalName,
+        size: fileDetails.size,
+        cacheControl: 'private, max-age=3600'
+      });
     } catch (error) {
       next(error);
     }

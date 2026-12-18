@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { MapPin, Send, X, AlertCircle, Paperclip, Video } from 'lucide-react';
 import { formatMoney } from '../projects/ProjectAgreementCard';
 
@@ -53,8 +53,8 @@ export default function PinnedRenderViewer({
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (defaultClientName && !clientName) {
-      setClientName(defaultClientName);
+    if (defaultClientName) {
+      setClientName((prev) => prev || defaultClientName);
     }
   }, [defaultClientName]);
 
@@ -63,13 +63,19 @@ export default function PinnedRenderViewer({
     deliverable?.asset?.mimeType?.startsWith('video/') ||
     deliverable?.assetId?.mimeType?.startsWith('video/');
 
-  const deliverableRevisions = revisions.filter((rev) => {
-    const revDelivId = rev.deliverableId?._id || rev.deliverableId;
-    return !deliverable?._id || !revDelivId || revDelivId.toString() === deliverable._id.toString();
-  });
+  const deliverableRevisions = useMemo(() => {
+    return revisions.filter((rev) => {
+      const revDelivId = rev.deliverableId?._id || rev.deliverableId;
+      return !deliverable?._id || !revDelivId || revDelivId.toString() === deliverable._id.toString();
+    });
+  }, [revisions, deliverable?._id]);
 
-  const pinnedRevisions = deliverableRevisions.filter(
-    (r) => r.pin && r.pin.x !== null && r.pin.x !== undefined && r.pin.y !== null && r.pin.y !== undefined
+  const pinnedRevisions = useMemo(
+    () =>
+      deliverableRevisions.filter(
+        (r) => r.pin && r.pin.x !== null && r.pin.x !== undefined && r.pin.y !== null && r.pin.y !== undefined
+      ),
+    [deliverableRevisions]
   );
 
   const handleImageClick = (e) => {
@@ -144,7 +150,7 @@ export default function PinnedRenderViewer({
           )}
         </div>
 
-        <div className="bg-slate-950 border border-slate-800 rounded-xl overflow-hidden flex items-center justify-center p-2">
+        <div className="bg-slate-950 border border-slate-800 rounded-xl overflow-hidden flex items-center justify-center p-2 min-h-[260px] sm:min-h-[380px]">
           {isVideo ? (
             <video
               controls
@@ -162,7 +168,10 @@ export default function PinnedRenderViewer({
               <img
                 src={imageUrl}
                 alt={deliverable?.title || 'Render preview'}
-                className="max-h-[460px] w-auto max-w-full rounded-lg block"
+                width={1280}
+                height={720}
+                fetchPriority="high"
+                className="max-h-[460px] w-auto h-auto max-w-full rounded-lg block"
                 draggable={false}
               />
 
@@ -398,7 +407,7 @@ export default function PinnedRenderViewer({
                   <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono pt-1">
                     <span>
                       By {rev.requestedByName || rev.requestedBy?.name || 'Client'} &bull;{' '}
-                      {new Date(rev.createdAt).toLocaleDateString()}
+                      {new Date(rev.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })}
                     </span>
 
                     {onAssessRevision && (

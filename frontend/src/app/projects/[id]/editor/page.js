@@ -1,19 +1,32 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '../../../../contexts/AuthContext';
 import projectService from '../../../../services/projectService';
 import sceneService from '../../../../services/sceneService';
-import Viewport3D from '../../../../components/editor/Viewport3D';
 import TopToolbar from '../../../../components/editor/TopToolbar';
 import ModelingToolbar from '../../../../components/editor/ModelingToolbar';
 import SceneHierarchy from '../../../../components/editor/SceneHierarchy';
 import PropertiesPanel from '../../../../components/editor/PropertiesPanel';
 import StatusBar from '../../../../components/editor/StatusBar';
-import AssetLibraryDrawer from '../../../../components/editor/AssetLibraryDrawer';
 import { Loader2, AlertTriangle, ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
+
+const Viewport3D = dynamic(() => import('../../../../components/editor/Viewport3D'), {
+  ssr: false,
+  loading: () => (
+    <div className="w-full h-full flex flex-col items-center justify-center bg-slate-950 text-slate-400 gap-2">
+      <Loader2 className="w-6 h-6 animate-spin text-sky-500" />
+      <span className="text-xs font-mono">Loading WebGL 3D Viewport...</span>
+    </div>
+  )
+});
+
+const AssetLibraryDrawer = dynamic(() => import('../../../../components/editor/AssetLibraryDrawer'), {
+  ssr: false
+});
 
 export default function EditorPage() {
   const params = useParams();

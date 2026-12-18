@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { X, SlidersHorizontal, Columns2, GitCompare } from 'lucide-react';
 import BeforeAfterComparison from '../walkthrough/BeforeAfterComparison';
 
@@ -11,12 +11,16 @@ export default function RenderVersionCompareModal({
   onClose,
   title = 'Render Version Comparison'
 }) {
-  const sorted = [...versions].sort((a, b) => (a.version || 1) - (b.version || 1));
+  const sorted = useMemo(
+    () => [...versions].sort((a, b) => (a.version || 1) - (b.version || 1)),
+    [versions]
+  );
   const [leftId, setLeftId] = useState('');
   const [rightId, setRightId] = useState('');
   const [mode, setMode] = useState('SPLIT'); // 'SPLIT' or 'SIDE_BY_SIDE'
 
   useEffect(() => {
+    if (!isOpen) return;
     if (sorted.length >= 2) {
       setLeftId(sorted[0]._id);
       setRightId(sorted[sorted.length - 1]._id);
@@ -24,7 +28,7 @@ export default function RenderVersionCompareModal({
       setLeftId(sorted[0]._id);
       setRightId(sorted[0]._id);
     }
-  }, [isOpen, versions.length]);
+  }, [isOpen, sorted]);
 
   if (!isOpen || sorted.length === 0) return null;
 

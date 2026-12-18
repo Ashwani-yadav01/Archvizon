@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   BarChart3,
   AlertTriangle,
@@ -22,7 +22,7 @@ export default function AnalyticsDashboard({ currentUser }) {
 
   const isStaff = currentUser?.role === 'ADMIN' || currentUser?.role === 'PROJECT_MANAGER';
 
-  const loadAnalytics = async () => {
+  const loadAnalytics = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
@@ -49,11 +49,11 @@ export default function AnalyticsDashboard({ currentUser }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [isStaff]);
 
   useEffect(() => {
     loadAnalytics();
-  }, []);
+  }, [loadAnalytics]);
 
   if (loading) {
     return (

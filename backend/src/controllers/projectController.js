@@ -119,6 +119,15 @@ class ProjectController {
       next(error);
     }
   }
+
+  async lockAgreement(req, res, next) {
+    try {
+      const project = await projectService.lockAgreement(req.user, req.params.id);
+      return sendSuccess(res, 200, 'Project agreement locked successfully', { project });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 module.exports = new ProjectController();

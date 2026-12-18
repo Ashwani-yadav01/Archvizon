@@ -12,11 +12,17 @@ const { PROJECT_STATUSES, isValidTransition } = require('../constants/projectSta
 const { ROLES } = require('../constants/roles');
 const config = require('../config/env');
 const storageService = require('./storageService');
+const imageProcessingService = require('./imageProcessingService');
 const notificationService = require('./notificationService');
 const emailService = require('./emailService');
 const User = require('../models/User');
 const { computeCommercialSummary } = require('../utils/commercialSummary');
-const { resolveRevisionPin, normalizeChangeOrderDecision } = require('../utils/revisionHelpers');
+const {
+  resolveRevisionPin,
+  normalizeChangeOrderDecision,
+  getLatestDeliverablePerTrack,
+  evaluateRevisionRoundLimit
+} = require('../utils/revisionHelpers');
 
 class ReviewService {
   async _getAuthorizedProjectByToken(token) {
@@ -85,6 +91,8 @@ class ReviewService {
             'CHANGE_ORDER_CREATED',
             'CHANGE_ORDER_APPROVED',
             'CHANGE_ORDER_REJECTED',
+            'AGREEMENT_LOCKED',
+            'AGREEMENT_ACCEPTED',
             'DELIVERABLE_APPROVED',
             'PROJECT_COMPLETED'
           ]
@@ -107,6 +115,8 @@ class ReviewService {
       title: d.title,
       notes: d.notes,
       hostedTourUrl: d.hostedTourUrl || '',
+      originalAssetId: d.originalAssetId || null,
+      metadata: d.metadata || {},
       reviewStatus: d.reviewStatus,
       approvedBy: d.approvedBy ? { name: d.approvedBy.name } : null,
       approvedByName: d.approvedByName || '',
@@ -181,7 +191,7 @@ class ReviewService {
     };
   }
 
-  async getReviewDeliverableStream(token, deliverableId) {
+  async getReviewDeliverableStream(token, deliverableId, options = {}) {
     const project = await this._getAuthorizedProjectByToken(token);
 
     if (!mongoose.Types.ObjectId.isValid(deliverableId)) {
@@ -203,17 +213,49 @@ class ReviewService {
     }
 
     const asset = deliverable.assetId;
-    const { filePath, stream } = await storageService.resolveReadableAsset(
-      asset.storageKey,
+    const isPreview = Boolean(options?.isPreview);
+    const variant = String(options?.variant || '').trim().toLowerCase();
+    const isApproved = deliverable.reviewStatus === 'APPROVED';
+    const isImage = imageProcessingService.isImageAsset(asset.mimeType, asset.originalName);
+
+    let targetKey = asset.storageKey;
+    let targetMime = asset.mimeType;
+    let targetName = asset.originalName;
+    let targetSize = asset.size;
+
+    const shouldThumb = isPreview && variant === 'thumb' && isImage;
+    const shouldWatermark =
+      isImage &&
+      deliverable.deliverableType !== 'PANORAMA_360' &&
+      !shouldThumb &&
+      (variant === 'watermark' || !isApproved);
+
+    if (shouldThumb || shouldWatermark) {
+      const variants = await imageProcessingService.ensureVariantsForAsset(asset, project?.projectCode || '');
+      if (shouldThumb && variants?.thumbnailStorageKey) {
+        targetKey = variants.thumbnailStorageKey;
+        targetMime = variants.thumbnailMimeType || 'image/webp';
+        targetName = `thumb_${asset.originalName}`;
+        targetSize = null;
+      } else if (shouldWatermark && variants?.watermarkedStorageKey) {
+        targetKey = variants.watermarkedStorageKey;
+        targetMime = variants.watermarkedMimeType || asset.mimeType;
+        targetName = `preview_${asset.originalName}`;
+        targetSize = null;
+      }
+    }
+
+    const resolved = await storageService.resolveReadableAsset(
+      targetKey,
       'Deliverable file is missing from storage'
     );
 
     return {
-      filePath,
-      stream,
-      mimeType: asset.mimeType,
-      originalName: asset.originalName,
-      size: asset.size
+      filePath: resolved.filePath,
+      stream: resolved.stream,
+      mimeType: targetMime,
+      originalName: targetName,
+      size: resolved.size !== null && resolved.size !== undefined ? resolved.size : targetSize
     };
   }
 
@@ -287,6 +329,8 @@ class ReviewService {
       attachmentName = file.originalname;
     }
 
+    const limitResult = await evaluateRevisionRoundLimit(project, deliverable._id);
+
     const revision = new RevisionRequest({
       deliverableId: deliverable._id,
       projectId: project._id,
@@ -298,7 +342,10 @@ class ReviewService {
       attachmentName,
       description: String(description).trim(),
       ...(normalizedPin ? { pin: normalizedPin, pinNumber } : {}),
-      assessment: 'PENDING',
+      assessment: limitResult.assessment,
+      additionalCost: limitResult.additionalCost,
+      assessmentReason: limitResult.assessmentReason,
+      exceededIncludedRounds: limitResult.exceededIncludedRounds,
       status: 'OPEN'
     });
 
@@ -450,6 +497,16 @@ class ReviewService {
     changeOrder.responseNotes = String(responseNotes || '').trim();
     await changeOrder.save();
 
+    let previousDeadline = null;
+    let newDeadline = null;
+    const impactDays = Number(changeOrder.deadlineImpactDays || 0);
+    if (normalizedDecision === 'APPROVED' && impactDays > 0 && project.deadline && typeof project.save === 'function') {
+      previousDeadline = new Date(project.deadline);
+      newDeadline = new Date(previousDeadline.getTime() + impactDays * 86400000);
+      project.deadline = newDeadline;
+      await project.save();
+    }
+
     await notificationService.notifyStaff({
       type: 'CHANGE_ORDER_RESPONDED',
       title: `Change Order ${normalizedDecision}: ${changeOrder.title}`,
@@ -505,7 +562,8 @@ class ReviewService {
         additionalAmount: changeOrder.additionalAmount,
         revisedProjectPrice: changeOrder.revisedProjectPrice,
         decision: normalizedDecision,
-        responseNotes: changeOrder.responseNotes
+        responseNotes: changeOrder.responseNotes,
+        ...(newDeadline ? { previousDeadline, newDeadline, deadlineImpactDays: impactDays } : {})
       }
     });
 
@@ -544,10 +602,11 @@ class ReviewService {
     const allDeliverables = await Deliverable.find({
       projectId: project._id,
       reviewStatus: { $ne: 'PENDING_INTERNAL_REVIEW' }
-    }).select('reviewStatus');
+    }).select('parentDeliverableId version reviewStatus createdAt');
 
+    const latestTracks = getLatestDeliverablePerTrack(allDeliverables);
     const allApproved =
-      allDeliverables.length > 0 && allDeliverables.every((d) => d.reviewStatus === 'APPROVED');
+      latestTracks.length > 0 && latestTracks.every((d) => d.reviewStatus === 'APPROVED');
 
     if (
       allApproved &&
@@ -595,6 +654,92 @@ class ReviewService {
     });
 
     return deliverable;
+  }
+
+  async acceptAgreementViaToken(token, { clientName = '' } = {}) {
+    const project = await this._getAuthorizedProjectByToken(token);
+    const reviewerName = String(clientName || project.agreement?.clientName || 'Client Reviewer').trim();
+    const now = new Date();
+    const currentAgreement =
+      project.agreement && typeof project.agreement.toObject === 'function'
+        ? project.agreement.toObject()
+        : { ...(project.agreement || {}) };
+    const beforeAccepted = Boolean(currentAgreement.clientAccepted);
+
+    project.agreement = {
+      ...currentAgreement,
+      agreedAt: currentAgreement.agreedAt || now,
+      lockedAt: currentAgreement.lockedAt || now,
+      lockedByName: currentAgreement.lockedByName || reviewerName,
+      clientAccepted: true,
+      clientAcceptedAt: now,
+      clientAcceptedByName: reviewerName
+    };
+    await project.save();
+
+    await notificationService.notifyStaff({
+      type: 'STATUS_CHANGED',
+      title: `Agreement Accepted: ${project.name}`,
+      message: `${reviewerName} accepted and locked the commercial agreement via the client review portal.`,
+      relatedProjectId: project._id,
+      workspaceId: project.workspaceId?._id || project.workspaceId || null
+    });
+
+    await ActivityLog.create({
+      actorId: null,
+      actorName: reviewerName,
+      projectId: project._id,
+      workspaceId: project.workspaceId?._id || project.workspaceId || null,
+      action: 'AGREEMENT_ACCEPTED',
+      entityType: 'PROJECT',
+      entityId: project._id,
+      metadata: {
+        viaReviewLink: true,
+        diff: {
+          clientAccepted: { before: beforeAccepted, after: true },
+          lockedAt: { before: currentAgreement.lockedAt || null, after: project.agreement.lockedAt }
+        },
+        clientAcceptedByName: reviewerName
+      }
+    });
+
+    return project.agreement;
+  }
+
+  async getOriginalAssetStream(token, deliverableId) {
+    const project = await this._getAuthorizedProjectByToken(token);
+
+    if (!mongoose.Types.ObjectId.isValid(deliverableId)) {
+      const error = new Error('Invalid deliverable ID format');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const deliverable = await Deliverable.findOne({
+      _id: deliverableId,
+      projectId: project._id,
+      reviewStatus: { $ne: 'PENDING_INTERNAL_REVIEW' }
+    }).populate('originalAssetId');
+
+    if (!deliverable || !deliverable.originalAssetId) {
+      const error = new Error('Original source image not found for this staged deliverable');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const asset = deliverable.originalAssetId;
+    const resolved = await storageService.resolveReadableAsset(
+      asset.storageKey,
+      'Original source image is missing from storage'
+    );
+
+    return {
+      filePath: resolved.filePath,
+      stream: resolved.stream,
+      mimeType: asset.mimeType,
+      originalName: asset.originalName,
+      size: resolved.size !== null && resolved.size !== undefined ? resolved.size : asset.size
+    };
   }
 }
 

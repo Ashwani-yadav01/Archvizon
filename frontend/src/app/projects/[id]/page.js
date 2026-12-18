@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -27,18 +28,30 @@ import {
   FilePlus2
 } from 'lucide-react';
 import StatusBadge from '../../../components/common/StatusBadge';
-import TeamAssignmentPanel from '../../../components/projects/TeamAssignmentPanel';
-import StatusTransitionControl from '../../../components/projects/StatusTransitionControl';
-import ClarificationBanner from '../../../components/projects/ClarificationBanner';
 import ProjectAgreementCard, { formatMoney } from '../../../components/projects/ProjectAgreementCard';
 import ReviewLinkCard from '../../../components/projects/ReviewLinkCard';
-import DeliverablePanel from '../../../components/deliverables/DeliverablePanel';
-import FeedbackCommentsSection from '../../../components/comments/FeedbackCommentsSection';
-import RevisionTimeline from '../../../components/revisions/RevisionTimeline';
-import ChangeOrderPanel from '../../../components/changeOrders/ChangeOrderPanel';
 import projectService from '../../../services/projectService';
+import api from '../../../services/api';
 import { downloadFileFromUrl } from '../../../utils/assetUrl';
 import { useAuth } from '../../../contexts/AuthContext';
+
+const TeamAssignmentPanel = dynamic(() => import('../../../components/projects/TeamAssignmentPanel'), {
+  loading: () => <div className="arch-card p-8 text-center text-xs text-slate-400">Loading team panel...</div>
+});
+const StatusTransitionControl = dynamic(() => import('../../../components/projects/StatusTransitionControl'));
+const ClarificationBanner = dynamic(() => import('../../../components/projects/ClarificationBanner'));
+const DeliverablePanel = dynamic(() => import('../../../components/deliverables/DeliverablePanel'), {
+  loading: () => <div className="arch-card p-8 text-center text-xs text-slate-400">Loading deliverables...</div>
+});
+const FeedbackCommentsSection = dynamic(() => import('../../../components/comments/FeedbackCommentsSection'), {
+  loading: () => <div className="arch-card p-8 text-center text-xs text-slate-400">Loading discussions...</div>
+});
+const RevisionTimeline = dynamic(() => import('../../../components/revisions/RevisionTimeline'), {
+  loading: () => <div className="arch-card p-8 text-center text-xs text-slate-400">Loading revisions...</div>
+});
+const ChangeOrderPanel = dynamic(() => import('../../../components/changeOrders/ChangeOrderPanel'), {
+  loading: () => <div className="arch-card p-8 text-center text-xs text-slate-400">Loading change orders...</div>
+});
 
 export default function ProjectDetailsPage() {
   const params = useParams();
@@ -79,14 +92,9 @@ export default function ProjectDetailsPage() {
     }
   }, [projectId]);
 
+  const hasFetchedRef = React.useRef(false);
+
   useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      router.push('/login');
-      return;
-    }
-    if (!authLoading && isAuthenticated && projectId) {
-      fetchProjectDetails();
-    }
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
       const tabParam = sp.get('tab')?.toUpperCase();
@@ -94,6 +102,20 @@ export default function ProjectDetailsPage() {
       if (tabParam && allowedTabs.includes(tabParam)) {
         setActiveTab(tabParam);
       }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!projectId) return;
+    if (!authLoading && !isAuthenticated) {
+      router.push('/login');
+      return;
+    }
+    // Start fetching project details immediately if a stored token exists (parallel with /auth/me)
+    const hasToken = Boolean(api.getToken());
+    if (!hasFetchedRef.current && (isAuthenticated || hasToken)) {
+      hasFetchedRef.current = true;
+      fetchProjectDetails();
     }
   }, [projectId, authLoading, isAuthenticated, router, fetchProjectDetails]);
 
@@ -211,9 +233,16 @@ export default function ProjectDetailsPage() {
 
   if (loading) {
     return (
-      <div className="arch-card p-12 text-center text-slate-400 my-8">
-        <Clock className="w-6 h-6 animate-spin mx-auto mb-3 text-sky-400" />
-        <p className="text-xs">Loading project brief and specifications...</p>
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 min-h-[calc(100vh-10rem)] space-y-6 animate-pulse">
+        <div className="h-4 w-32 rounded bg-slate-200 dark:bg-slate-800" />
+        <div className="arch-card p-6 h-44 bg-slate-100 dark:bg-slate-900/60 flex items-center justify-center text-slate-400">
+          <div className="text-center">
+            <Clock className="w-6 h-6 animate-spin mx-auto mb-2 text-sky-400" />
+            <p className="text-xs">Loading project brief and specifications...</p>
+          </div>
+        </div>
+        <div className="h-10 w-full rounded-lg bg-slate-200 dark:bg-slate-800" />
+        <div className="arch-card p-6 h-72 bg-slate-100 dark:bg-slate-900/60" />
       </div>
     );
   }
@@ -366,6 +395,7 @@ export default function ProjectDetailsPage() {
       {(canManageStatusAndDeliverables || isFirmOwner) && (
         <StatusTransitionControl
           project={project}
+          canManageStudio={canManageStatusAndDeliverables}
           onStatusChanged={fetchProjectDetails}
         />
       )}
@@ -514,6 +544,8 @@ export default function ProjectDetailsPage() {
           <ProjectAgreementCard
             project={project}
             canEdit={canEditAgreement}
+            canLock={isManager || isFirmOwner}
+            isAdmin={isAdmin}
             hideFinancials={isArtist}
             onAgreementUpdated={fetchProjectDetails}
           />

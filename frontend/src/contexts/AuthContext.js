@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import authService from '../services/authService';
 import api from '../services/api';
@@ -15,28 +15,34 @@ export function AuthProvider({ children }) {
 
   // Hydrate user on mount
   useEffect(() => {
+    let active = true;
     const hydrateUser = async () => {
       const storedToken = api.getToken();
       if (!storedToken) {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
         return;
       }
 
-      setTokenState(storedToken);
+      if (active) setTokenState(storedToken);
       try {
         const currentUser = await authService.getCurrentUser();
-        setUser(currentUser);
+        if (active) setUser(currentUser);
       } catch (error) {
         console.error('Failed to authenticate stored session:', error.message);
         api.setToken(null);
-        setTokenState(null);
-        setUser(null);
+        if (active) {
+          setTokenState(null);
+          setUser(null);
+        }
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     };
 
     hydrateUser();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const login = useCallback(async (email, password) => {
@@ -70,21 +76,24 @@ export function AuthProvider({ children }) {
     router.push('/login');
   }, [router]);
 
+  const contextValue = useMemo(
+    () => ({
+      user,
+      token,
+      role: user?.role || null,
+      accountType: 'FIRM',
+      isFirm: true,
+      isAuthenticated: !!user,
+      isLoading,
+      login,
+      registerFirm,
+      logout
+    }),
+    [user, token, isLoading, login, registerFirm, logout]
+  );
+
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        token,
-        role: user?.role || null,
-        accountType: 'FIRM',
-        isFirm: true,
-        isAuthenticated: !!user,
-        isLoading,
-        login,
-        registerFirm,
-        logout
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

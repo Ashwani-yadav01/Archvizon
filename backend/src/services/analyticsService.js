@@ -41,15 +41,15 @@ class AnalyticsService {
     const activeProjects = projects.filter((p) => !['COMPLETED', 'CANCELLED'].includes(p.status)).length;
     const completedProjects = projects.filter((p) => p.status === 'COMPLETED').length;
 
-    // Deliverables stats
+    // Deliverables & Revision stats in parallel
     const deliverableFilter = isStaff && !user.workspaceId ? {} : { projectId: { $in: projectIds } };
-    const deliverables = await Deliverable.find(deliverableFilter).lean();
+    const revisionFilter = isStaff && !user.workspaceId ? {} : { projectId: { $in: projectIds } };
+    const [deliverables, totalRevisions] = await Promise.all([
+      Deliverable.find(deliverableFilter).lean(),
+      RevisionRequest.countDocuments(revisionFilter)
+    ]);
     const totalDeliverables = deliverables.length;
     const approvedDeliverables = deliverables.filter((d) => d.reviewStatus === 'APPROVED').length;
-
-    // Revision stats
-    const revisionFilter = isStaff && !user.workspaceId ? {} : { projectId: { $in: projectIds } };
-    const totalRevisions = await RevisionRequest.countDocuments(revisionFilter);
 
     const approvalRate = totalDeliverables > 0
       ? Math.round((approvedDeliverables / totalDeliverables) * 100)
@@ -166,24 +166,24 @@ class AnalyticsService {
       .select('name email')
       .lean();
 
-    const velocityReport = [];
+    const velocityReport = await Promise.all(
+      artists.map(async (artist) => {
+        const [assignmentCount, deliverablesUploaded, revisionsResponded] = await Promise.all([
+          Assignment.countDocuments({ assignedTo: artist._id }),
+          Deliverable.countDocuments({ uploadedBy: artist._id }),
+          RevisionRequest.countDocuments({ 'response.respondedBy': artist._id })
+        ]);
 
-    for (const artist of artists) {
-      const [assignmentCount, deliverablesUploaded, revisionsResponded] = await Promise.all([
-        Assignment.countDocuments({ assignedTo: artist._id }),
-        Deliverable.countDocuments({ uploadedBy: artist._id }),
-        RevisionRequest.countDocuments({ 'response.respondedBy': artist._id })
-      ]);
-
-      velocityReport.push({
-        artistId: artist._id,
-        name: artist.name,
-        email: artist.email,
-        assignedProjects: assignmentCount,
-        deliverablesUploaded,
-        revisionsResponded
-      });
-    }
+        return {
+          artistId: artist._id,
+          name: artist.name,
+          email: artist.email,
+          assignedProjects: assignmentCount,
+          deliverablesUploaded,
+          revisionsResponded
+        };
+      })
+    );
 
     return velocityReport;
   }

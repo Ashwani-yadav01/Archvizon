@@ -46,6 +46,8 @@ export default function Viewport3D({
   const mouseRef = useRef(new THREE.Vector2());
   const ambientLightRef = useRef(null);
   const dirLightRef = useRef(null);
+  const callbacksRef = useRef({ onSelectObject, onUpdateObjectTransforms, onSceneStats });
+  callbacksRef.current = { onSelectObject, onUpdateObjectTransforms, onSceneStats };
 
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -163,7 +165,7 @@ export default function Viewport3D({
         z: parseFloat(activeObj.scale.z.toFixed(3))
       };
 
-      onUpdateObjectTransforms(activeObj.userData.id, { position: pos, rotation: rot, scale: scl });
+      callbacksRef.current.onUpdateObjectTransforms(activeObj.userData.id, { position: pos, rotation: rot, scale: scl });
 
       if (boxHelperRef.current) {
         boxHelperRef.current.update();
@@ -212,13 +214,13 @@ export default function Viewport3D({
           hit = hit.parent;
         }
         if (hit && hit.userData?.id) {
-          onSelectObject(hit.userData.id);
+          callbacksRef.current.onSelectObject(hit.userData.id);
           return;
         }
       }
 
       // If clicked empty space, deselect
-      onSelectObject(null);
+      callbacksRef.current.onSelectObject(null);
     };
 
     const dom = renderer.domElement;
@@ -461,7 +463,7 @@ export default function Viewport3D({
       }
     });
 
-    onSceneStats({
+    callbacksRef.current.onSceneStats({
       objectsCount: objects.length,
       verticesCount: Math.round(totalVertices),
       trianglesCount: Math.round(totalTriangles)

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 
 const ThemeContext = createContext({
   theme: 'light',
@@ -9,6 +9,17 @@ const ThemeContext = createContext({
   isDark: false,
   mounted: false
 });
+
+const applyTheme = (newTheme) => {
+  const root = document.documentElement;
+  if (newTheme === 'dark') {
+    if (!root.classList.contains('dark')) root.classList.add('dark');
+    if (root.classList.contains('light')) root.classList.remove('light');
+  } else {
+    if (root.classList.contains('dark')) root.classList.remove('dark');
+    if (!root.classList.contains('light')) root.classList.add('light');
+  }
+};
 
 export function ThemeProvider({ children }) {
   const [theme, setThemeState] = useState('light');
@@ -26,18 +37,7 @@ export function ThemeProvider({ children }) {
     setMounted(true);
   }, []);
 
-  const applyTheme = (newTheme) => {
-    const root = document.documentElement;
-    if (newTheme === 'dark') {
-      root.classList.add('dark');
-      root.classList.remove('light');
-    } else {
-      root.classList.remove('dark');
-      root.classList.add('light');
-    }
-  };
-
-  const setTheme = (newTheme) => {
+  const setTheme = useCallback((newTheme) => {
     setThemeState(newTheme);
     try {
       localStorage.setItem('archvizon_theme', newTheme);
@@ -45,23 +45,34 @@ export function ThemeProvider({ children }) {
       // localStorage may be disabled
     }
     applyTheme(newTheme);
-  };
+  }, []);
 
-  const toggleTheme = () => {
-    const nextTheme = theme === 'dark' ? 'light' : 'dark';
-    setTheme(nextTheme);
-  };
+  const toggleTheme = useCallback(() => {
+    setThemeState((prev) => {
+      const nextTheme = prev === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem('archvizon_theme', nextTheme);
+      } catch (e) {
+        // localStorage may be disabled
+      }
+      applyTheme(nextTheme);
+      return nextTheme;
+    });
+  }, []);
+
+  const value = useMemo(
+    () => ({
+      theme,
+      toggleTheme,
+      setTheme,
+      isDark: theme === 'dark',
+      mounted
+    }),
+    [theme, toggleTheme, setTheme, mounted]
+  );
 
   return (
-    <ThemeContext.Provider
-      value={{
-        theme,
-        toggleTheme,
-        setTheme,
-        isDark: theme === 'dark',
-        mounted
-      }}
-    >
+    <ThemeContext.Provider value={value}>
       {children}
     </ThemeContext.Provider>
   );

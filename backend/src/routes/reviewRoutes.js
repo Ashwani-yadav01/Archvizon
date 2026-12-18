@@ -15,10 +15,12 @@ const maybeUpload = (req, res, next) => {
 router.use(reviewLimiter);
 router.get('/:token', reviewController.getReviewPortal);
 router.get('/:token/deliverables/:deliverableId/preview', reviewController.previewDeliverable);
+router.get('/:token/deliverables/:deliverableId/original', reviewController.streamOriginalDeliverable);
 router.get('/:token/deliverables/:deliverableId/download', reviewController.downloadDeliverable);
 router.post('/:token/deliverables/:deliverableId/revisions', maybeUpload, reviewController.submitRevision);
 router.get('/:token/revisions/:revisionId/attachment', reviewController.downloadRevisionAttachment);
 router.post('/:token/deliverables/:deliverableId/approve', reviewController.approveDeliverable);
 router.post('/:token/change-orders/:changeOrderId/respond', reviewController.respondToChangeOrder);
+router.post('/:token/agreement/accept', reviewController.acceptAgreement);
 
 module.exports = router;

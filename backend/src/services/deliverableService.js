@@ -9,6 +9,7 @@ const ActivityLog = require('../models/ActivityLog');
 const { ROLES } = require('../constants/roles');
 const { PROJECT_STATUSES, isValidTransition } = require('../constants/projectStatuses');
 const storageService = require('./storageService');
+const imageProcessingService = require('./imageProcessingService');
 const notificationService = require('./notificationService');
 const config = require('../config/env');
 const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
@@ -202,6 +203,13 @@ class DeliverableService {
 
       const isOwnerReady = metadata.reviewStatus === 'READY_FOR_OWNER';
       const relativePath = path.relative(config.uploadDir, file.path).replace(/\\/g, '/');
+      const variants = await imageProcessingService.generateFromFilePath(
+        file.path,
+        relativePath,
+        file.mimetype,
+        file.originalname,
+        project.projectCode
+      );
       await storageService.saveUploadedFile(file.path, relativePath, file.mimetype);
 
       // Create underlying Asset document
@@ -211,6 +219,8 @@ class DeliverableService {
         serviceRequestId: metadata.serviceRequestId && mongoose.Types.ObjectId.isValid(metadata.serviceRequestId) ? metadata.serviceRequestId : null,
         uploadedBy: user._id || user.id,
         storageKey: relativePath,
+        ...(variants.thumbnailStorageKey ? { thumbnailStorageKey: variants.thumbnailStorageKey, thumbnailMimeType: variants.thumbnailMimeType } : {}),
+        ...(variants.watermarkedStorageKey ? { watermarkedStorageKey: variants.watermarkedStorageKey, watermarkedMimeType: variants.watermarkedMimeType } : {}),
         originalName: file.originalname,
         mimeType: file.mimetype,
         size: file.size,
@@ -347,6 +357,13 @@ class DeliverableService {
       const nextVersion = (highestVersionDoc?.version || 1) + 1;
       const isOwnerReady = metadata.reviewStatus === 'READY_FOR_OWNER';
       const relativePath = path.relative(config.uploadDir, file.path).replace(/\\/g, '/');
+      const variants = await imageProcessingService.generateFromFilePath(
+        file.path,
+        relativePath,
+        file.mimetype,
+        file.originalname,
+        project.projectCode
+      );
       await storageService.saveUploadedFile(file.path, relativePath, file.mimetype);
 
       // Create new Asset document preserving version history
@@ -356,6 +373,8 @@ class DeliverableService {
         serviceRequestId: previousDeliverable.serviceRequestId,
         uploadedBy: user._id || user.id,
         storageKey: relativePath,
+        ...(variants.thumbnailStorageKey ? { thumbnailStorageKey: variants.thumbnailStorageKey, thumbnailMimeType: variants.thumbnailMimeType } : {}),
+        ...(variants.watermarkedStorageKey ? { watermarkedStorageKey: variants.watermarkedStorageKey, watermarkedMimeType: variants.watermarkedMimeType } : {}),
         originalName: file.originalname,
         mimeType: file.mimetype,
         size: file.size,
@@ -527,9 +546,9 @@ class DeliverableService {
   }
 
   /**
-   * Secure stream authorization for download or inline preview
+   * Secure stream authorization for download or inline preview (supports thumb and watermarked variants)
    */
-  async getDeliverableStreamDetails(user, deliverableId, isPreview = false) {
+  async getDeliverableStreamDetails(user, deliverableId, isPreview = false, options = {}) {
     if (!mongoose.Types.ObjectId.isValid(deliverableId)) {
       const error = new Error('Invalid deliverable ID format');
       error.statusCode = 400;
@@ -543,7 +562,7 @@ class DeliverableService {
       throw error;
     }
 
-    await this._verifyProjectAccess(user, deliverable.projectId, false);
+    const project = await this._verifyProjectAccess(user, deliverable.projectId, false);
 
     // Firm Owner restriction: Cannot access files under internal review
     if (user.role === ROLES.FIRM_OWNER && deliverable.reviewStatus === 'PENDING_INTERNAL_REVIEW') {
@@ -553,17 +572,51 @@ class DeliverableService {
     }
 
     const asset = deliverable.assetId;
-    const { filePath, stream } = await storageService.resolveReadableAsset(
-      asset.storageKey,
+    const variant = String(options?.variant || '').trim().toLowerCase();
+    const isStaff = [ROLES.ADMIN, ROLES.PROJECT_MANAGER, ROLES.VISUALIZATION_ARTIST].includes(user.role);
+    const isApproved = deliverable.reviewStatus === 'APPROVED';
+
+    let targetKey = asset.storageKey;
+    let targetMime = asset.mimeType;
+    let targetName = asset.originalName;
+    let targetSize = asset.size;
+
+    const isImage = imageProcessingService.isImageAsset(asset.mimeType, asset.originalName);
+    const shouldThumb = isPreview && variant === 'thumb' && isImage;
+    const shouldWatermark =
+      isImage &&
+      deliverable.deliverableType !== 'PANORAMA_360' &&
+      !shouldThumb &&
+      (variant === 'watermark' ||
+        (isPreview && !(variant === 'clean' && (isStaff || isApproved)) && !isApproved) ||
+        (!isPreview && user.role === ROLES.FIRM_OWNER && !isApproved));
+
+    if (shouldThumb || shouldWatermark) {
+      const variants = await imageProcessingService.ensureVariantsForAsset(asset, project?.projectCode || '');
+      if (shouldThumb && variants?.thumbnailStorageKey) {
+        targetKey = variants.thumbnailStorageKey;
+        targetMime = variants.thumbnailMimeType || 'image/webp';
+        targetName = `thumb_${asset.originalName}`;
+        targetSize = null;
+      } else if (shouldWatermark && variants?.watermarkedStorageKey) {
+        targetKey = variants.watermarkedStorageKey;
+        targetMime = variants.watermarkedMimeType || asset.mimeType;
+        targetName = `preview_${asset.originalName}`;
+        targetSize = null;
+      }
+    }
+
+    const resolved = await storageService.resolveReadableAsset(
+      targetKey,
       'Underlying deliverable file is missing from storage'
     );
 
     return {
-      filePath,
-      stream,
-      mimeType: asset.mimeType,
-      originalName: asset.originalName,
-      size: asset.size,
+      filePath: resolved.filePath,
+      stream: resolved.stream,
+      mimeType: targetMime,
+      originalName: targetName,
+      size: resolved.size !== null && resolved.size !== undefined ? resolved.size : targetSize,
       version: deliverable.version,
       title: deliverable.title
     };

@@ -12,13 +12,11 @@ import {
   Eye,
   EyeOff,
   Building2,
-  ShieldCheck,
-  Briefcase
+  ShieldCheck
 } from 'lucide-react';
 
 export default function RegisterPage() {
   const [firmForm, setFirmForm] = useState({
-    accountRole: 'PROJECT_MANAGER',
     firmName: '',
     organizationType: 'OTHER',
     city: '',
@@ -47,15 +45,6 @@ export default function RegisterPage() {
     setFirmForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
-  const selectRole = (accountRole) => {
-    setFirmForm((prev) => ({
-      ...prev,
-      accountRole,
-      organizationType:
-        accountRole === 'PROJECT_MANAGER' ? 'OTHER' : 'DEVELOPER'
-    }));
-  };
-
   const handleFirmSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -71,14 +60,14 @@ export default function RegisterPage() {
     }
 
     if (!firmForm.firmName.trim()) {
-      setError('Studio or firm name is required');
+      setError('Visualization studio name is required');
       return;
     }
 
     setIsSubmitting(true);
     try {
       await registerFirm({
-        accountRole: firmForm.accountRole,
+        accountRole: 'PROJECT_MANAGER',
         firmName: firmForm.firmName.trim(),
         organizationType: firmForm.organizationType,
         city: firmForm.city.trim(),
@@ -90,13 +79,11 @@ export default function RegisterPage() {
       });
       router.push('/dashboard');
     } catch (err) {
-      setError(err?.response?.data?.message || err.message || 'Workspace registration failed. Please check your details.');
+      setError(err?.response?.data?.message || err.message || 'Studio workspace registration failed. Please check your details.');
     } finally {
       setIsSubmitting(false);
     }
   };
-
-  const isStudio = firmForm.accountRole === 'PROJECT_MANAGER';
 
   return (
     <div className="min-h-[calc(100vh-8rem)] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
@@ -107,69 +94,18 @@ export default function RegisterPage() {
             <Layers className="w-6 h-6" />
           </div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Create Your Archvizon Workspace
+            Create Your Studio Workspace
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5">
-            Stop uncontrolled revisions and unpaid extra work — manage agreements, client review links, pinned feedback, and change orders in one isolated studio workspace.
+            Stop uncontrolled revisions and unpaid extra work — manage agreements, client review links, pinned feedback, and change orders in one isolated visualization studio workspace.
           </p>
-        </div>
-
-        {/* Account Type Selector */}
-        <div className="space-y-2">
-          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-mono">
-            Choose Workspace Role
-          </label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => selectRole('PROJECT_MANAGER')}
-              className={`p-3.5 rounded-xl border text-left transition ${
-                isStudio
-                  ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-500 ring-1 ring-sky-500/40'
-                  : 'bg-white dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <Briefcase className="w-3.5 h-3.5 text-sky-500" />
-                  Visualization Studio
-                </span>
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-600 text-white">
-                  Recommended
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
-                Define agreements, share client review links, classify pins, issue change orders &amp; manage 3D artists.
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => selectRole('FIRM_OWNER')}
-              className={`p-3.5 rounded-xl border text-left transition ${
-                !isStudio
-                  ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-500 ring-1 ring-sky-500/40'
-                  : 'bg-white dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-700'
-              }`}
-            >
-              <div className="flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-indigo-500" />
-                <span className="text-xs font-bold text-slate-900 dark:text-white">
-                  Client / Developer Firm
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
-                Submit project briefs, review renders, approve change orders &amp; download approved final files.
-              </p>
-            </button>
-          </div>
         </div>
 
         {/* Explainer Banner */}
         <div className="p-3 bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/70 rounded-xl text-sky-900 dark:text-sky-200 text-xs flex items-start gap-2.5">
           <ShieldCheck className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
           <p className="leading-relaxed text-[11px]">
-            <strong>Private Multi-Tenant Workspace:</strong> Your projects, agreements, renders, and client review links are strictly isolated to your studio. Clients you share a <code className="font-mono">/review/[token]</code> link with don&apos;t even need to sign up.
+            <strong>Studio-Only Registration:</strong> Your projects, agreements, renders, and client review links are strictly isolated to your studio. Clients don&apos;t need to sign up — simply share their private <code className="font-mono">/review/[token]</code> link.
           </p>
         </div>
 
@@ -184,13 +120,13 @@ export default function RegisterPage() {
           <div className="space-y-3 pb-3 border-b border-slate-200 dark:border-slate-800">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-mono flex items-center gap-1.5">
               <Building2 className="w-3.5 h-3.5" />
-              1. {isStudio ? 'Studio Details' : 'Firm & Practice Details'}
+              1. Visualization Studio Details
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5" htmlFor="firmName">
-                  {isStudio ? 'Visualization Studio Name *' : 'Firm / Company Name *'}
+                  Visualization Studio Name *
                 </label>
                 <input
                   id="firmName"
@@ -199,14 +135,14 @@ export default function RegisterPage() {
                   required
                   value={firmForm.firmName}
                   onChange={handleFirmChange}
-                  placeholder={isStudio ? 'e.g. XYZ Visualizations' : 'e.g. ABC Developers'}
+                  placeholder="e.g. XYZ Visualizations"
                   className="arch-input"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5" htmlFor="organizationType">
-                  Organization Type
+                  Studio Type
                 </label>
                 <select
                   id="organizationType"
@@ -216,10 +152,9 @@ export default function RegisterPage() {
                   className="arch-input text-xs"
                 >
                   <option value="OTHER">3D Visualization Studio</option>
-                  <option value="ARCHITECTURAL_FIRM">Architectural Practice / Firm</option>
-                  <option value="DEVELOPER">Real Estate Developer</option>
+                  <option value="ARCHITECTURAL_FIRM">Architectural Practice / Studio</option>
                   <option value="INTERIOR_STUDIO">Interior Design Studio</option>
-                  <option value="MARKETING_AGENCY">Property Marketing Agency</option>
+                  <option value="MARKETING_AGENCY">Property Marketing Studio</option>
                 </select>
               </div>
             </div>
@@ -259,7 +194,7 @@ export default function RegisterPage() {
 
           <div className="space-y-3 pt-1">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-mono">
-              2. {isStudio ? 'Studio Lead Account' : 'Firm Owner Account'}
+              2. Studio Lead Account
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -378,7 +313,7 @@ export default function RegisterPage() {
               </span>
             ) : (
               <span className="flex items-center justify-center gap-2">
-                {isStudio ? 'Create Visualization Studio Workspace' : 'Register Client Firm Workspace'}
+                Create Visualization Studio Workspace
                 <ArrowRight className="w-4 h-4" />
               </span>
             )}

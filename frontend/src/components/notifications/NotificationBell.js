@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { Bell, CheckCheck, FileText, UserPlus, AlertCircle, Info, ExternalLink } from 'lucide-react';
 import notificationService from '../../services/notificationService';
@@ -13,7 +13,7 @@ export default function NotificationBell() {
   const [loading, setLoading] = useState(false);
   const dropdownRef = useRef(null);
 
-  const fetchNotifications = async () => {
+  const fetchNotifications = useCallback(async () => {
     try {
       const data = await notificationService.getNotifications({ limit: 15 });
       if (data) {
@@ -23,16 +23,30 @@ export default function NotificationBell() {
     } catch (err) {
       // Quiet fail if not signed in or background poll fails
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 30000);
-    return () => clearInterval(interval);
-  }, []);
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        fetchNotifications();
+      }
+    }, 30000);
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        fetchNotifications();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [fetchNotifications]);
 
-  // Close dropdown on outside click
+  // Close dropdown on outside click only while open
   useEffect(() => {
+    if (!isOpen) return;
     function handleClickOutside(event) {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setIsOpen(false);
@@ -40,7 +54,7 @@ export default function NotificationBell() {
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  }, [isOpen]);
 
   const handleMarkAsRead = async (id, e) => {
     e?.stopPropagation();

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   X,
   Download,
@@ -15,13 +16,25 @@ import {
 import StatusBadge from '../common/StatusBadge';
 import deliverableService from '../../services/deliverableService';
 import projectService from '../../services/projectService';
-import WalkthroughPlayer from '../walkthrough/WalkthroughPlayer';
-import BeforeAfterComparison from '../walkthrough/BeforeAfterComparison';
-import PanoramaViewer from '../walkthrough/PanoramaViewer';
-import FormatLimitationsModal from '../walkthrough/FormatLimitationsModal';
 import PinnedRenderViewer from '../revisions/PinnedRenderViewer';
-import RevisionAssessmentModal from '../revisions/RevisionAssessmentModal';
 import revisionService from '../../services/revisionService';
+
+const WalkthroughPlayer = dynamic(() => import('../walkthrough/WalkthroughPlayer'), {
+  loading: () => <div className="w-full h-[480px] flex items-center justify-center text-xs text-slate-400">Loading walkthrough player...</div>
+});
+const BeforeAfterComparison = dynamic(() => import('../walkthrough/BeforeAfterComparison'), {
+  loading: () => <div className="w-full h-[460px] flex items-center justify-center text-xs text-slate-400">Loading comparison viewer...</div>
+});
+const PanoramaViewer = dynamic(() => import('../walkthrough/PanoramaViewer'), {
+  ssr: false,
+  loading: () => <div className="w-full h-[480px] flex items-center justify-center text-xs text-slate-400">Loading 360° panorama viewer...</div>
+});
+const FormatLimitationsModal = dynamic(() => import('../walkthrough/FormatLimitationsModal'), {
+  ssr: false
+});
+const RevisionAssessmentModal = dynamic(() => import('../revisions/RevisionAssessmentModal'), {
+  ssr: false
+});
 
 export default function DeliverablePreviewModal({
   deliverable,
@@ -255,20 +268,24 @@ export default function DeliverablePreviewModal({
       </div>
 
       {/* Format Limitations Modal */}
-      <FormatLimitationsModal
-        isOpen={isLimitationsModalOpen}
-        onClose={() => setIsLimitationsModalOpen(false)}
-      />
+      {isLimitationsModalOpen && (
+        <FormatLimitationsModal
+          isOpen={isLimitationsModalOpen}
+          onClose={() => setIsLimitationsModalOpen(false)}
+        />
+      )}
 
       {/* Revision Scope Assessment Modal */}
-      <RevisionAssessmentModal
-        revision={assessTarget}
-        currency={currency}
-        extraCameraAnglePrice={extraCameraAnglePrice}
-        isOpen={Boolean(assessTarget)}
-        onClose={() => setAssessTarget(null)}
-        onSuccess={onStatusUpdated}
-      />
+      {assessTarget && (
+        <RevisionAssessmentModal
+          revision={assessTarget}
+          currency={currency}
+          extraCameraAnglePrice={extraCameraAnglePrice}
+          isOpen={Boolean(assessTarget)}
+          onClose={() => setAssessTarget(null)}
+          onSuccess={onStatusUpdated}
+        />
+      )}
     </div>
   );
 }

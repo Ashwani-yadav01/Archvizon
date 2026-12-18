@@ -116,6 +116,39 @@ class StorageService {
     return storageKey;
   }
 
+  async saveBuffer(storageKey, buffer, mimeType = 'application/octet-stream') {
+    if (!this.isS3Configured()) {
+      const destPath = this.getFilePath(storageKey);
+      this.ensureDirectory(path.dirname(destPath));
+      await fs.promises.writeFile(destPath, buffer);
+      return storageKey;
+    }
+
+    const client = this.getS3Client();
+    await client.send(
+      new PutObjectCommand({
+        Bucket: config.s3.bucket,
+        Key: storageKey,
+        Body: buffer,
+        ContentType: mimeType
+      })
+    );
+    return storageKey;
+  }
+
+  async getBuffer(storageKey) {
+    if (!this.isS3Configured()) {
+      return fs.promises.readFile(this.getFilePath(storageKey));
+    }
+
+    const stream = await this.getReadStream(storageKey);
+    const chunks = [];
+    for await (const chunk of stream) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks);
+  }
+
   async getReadStream(storageKey) {
     if (!this.isS3Configured()) {
       return fs.createReadStream(this.getFilePath(storageKey));
@@ -144,7 +177,16 @@ class StorageService {
 
     const filePath = this.getFilePath(storageKey);
     const stream = this.isS3Configured() ? await this.getReadStream(storageKey) : null;
-    return { filePath, stream };
+    let size = null;
+    if (!this.isS3Configured()) {
+      try {
+        const stat = await fs.promises.stat(filePath);
+        size = stat.size;
+      } catch (e) {
+        size = null;
+      }
+    }
+    return { filePath, stream, size };
   }
 
   async deleteFile(storageKey) {
