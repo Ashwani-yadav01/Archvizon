@@ -13,7 +13,6 @@ const config = {
   uploadDir: process.env.UPLOAD_DIR || path.resolve(__dirname, '../../uploads'),
   maxUploadSizeMb: parseInt(process.env.MAX_UPLOAD_SIZE_MB || '50', 10),
   storageProvider: process.env.NODE_ENV === 'test' ? 'local' : (process.env.STORAGE_PROVIDER || 'local'),
-  enableLegacyStudio: process.env.ENABLE_LEGACY_STUDIO === 'true',
   s3: {
     bucket: process.env.S3_BUCKET || '',
     region: process.env.S3_REGION || 'auto',

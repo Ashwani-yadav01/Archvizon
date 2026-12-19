@@ -39,5 +39,9 @@ services:
         sync: false
       - key: SMTP_PASS
         sync: false
+      - key: BREVO_API_KEY
+        sync: false
       - key: EMAIL_FROM
         value: noreply@archvizon.com
+      - key: EMAIL_FROM_NAME
+        value: Archvizon

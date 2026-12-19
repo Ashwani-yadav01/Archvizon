@@ -1,8 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const config = require('../config/env');
 const projectController = require('../controllers/projectController');
-const sceneController = require('../controllers/sceneController');
 const serviceRequestController = require('../controllers/serviceRequestController');
 const assetController = require('../controllers/assetController');
 const assignmentController = require('../controllers/assignmentController');
@@ -50,11 +48,6 @@ router
   .post(projectController.generateReviewLink)
   .delete(projectController.revokeReviewLink);
 router.post('/:id/review-link/send', projectController.sendReviewLinkEmail);
-
-// 3D Scene Route (legacy de-scoped module gated behind ENABLE_LEGACY_STUDIO)
-if (config.enableLegacyStudio) {
-  router.get('/:projectId/scene', sceneController.getSceneByProject);
-}
 
 // Status transition & clarification workflow
 router.patch('/:id/status', projectController.updateProjectStatus);

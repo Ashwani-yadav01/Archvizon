@@ -405,32 +405,6 @@ describe('Feature Completeness — Thumbnails, Watermarks, Multi-Version, Agreem
       expect(res.status).toBe(403);
     });
 
-    it('Enforces workspace isolation on legacy /renders and /staging endpoints (403)', async () => {
-      const config = require('../src/config/env');
-      const prevLegacy = config.enableLegacyStudio;
-      config.enableLegacyStudio = true;
-      try {
-        const projId = new mongoose.Types.ObjectId();
-        jest.spyOn(Project, 'findById').mockResolvedValue({
-          _id: projId,
-          ownerId: new mongoose.Types.ObjectId(ownerAId),
-          workspaceId: wsAId
-        });
-
-        const renderRes = await request(app)
-          .get(`/api/v1/renders/projects/${projId}`)
-          .set('Authorization', `Bearer ${pmBToken}`);
-        expect(renderRes.status).toBe(403);
-
-        const stagingRes = await request(app)
-          .get(`/api/v1/staging/projects/${projId}`)
-          .set('Authorization', `Bearer ${pmBToken}`);
-        expect(stagingRes.status).toBe(403);
-      } finally {
-        config.enableLegacyStudio = prevLegacy;
-      }
-    });
-
     it('Streams originalAssetId for STAGED_IMAGE on /review/:token/deliverables/:id/original', async () => {
       const projId = new mongoose.Types.ObjectId();
       const delivId = new mongoose.Types.ObjectId();

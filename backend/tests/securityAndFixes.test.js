@@ -450,7 +450,7 @@ describe('Comprehensive Security, Multi-Tenant, Functional & Feature Verificatio
   });
 
   describe('4. Reliability & Infrastructure', () => {
-    it('gates legacy routes when enableLegacyStudio is false and removes duplicate mongodbUri key', async () => {
+    it('returns 404 for removed legacy routes and removes duplicate mongodbUri key', async () => {
       expect(config.mongodbUri).toBeUndefined();
       const legacyRes = await request(app).get('/api/v1/catalog/assets');
       expect(legacyRes.status).toBe(404);

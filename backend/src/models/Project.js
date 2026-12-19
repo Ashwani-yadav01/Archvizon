@@ -142,11 +142,6 @@ const projectSchema = new mongoose.Schema(
       type: String,
       default: ''
     },
-    activeSceneId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Scene',
-      default: null
-    },
     reviewToken: {
       type: String,
       unique: true,

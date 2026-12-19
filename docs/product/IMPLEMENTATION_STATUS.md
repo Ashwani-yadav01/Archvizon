@@ -42,17 +42,13 @@ This document strictly distinguishes between features that are genuinely working
 ## 2. Configuration & Remaining Limitations
 
 1. **Render.yaml vs. Local Storage Configuration:**
-   - `render.yaml` defaults `STORAGE_PROVIDER` to `s3` (requiring S3/R2 env vars); if deploying without S3/R2, `STORAGE_PROVIDER=local` requires a persistent disk volume or files will be lost on container restarts.
-2. **Legacy / De-Scoped Modules in Repository:**
-   - 3D Scene Editor (`/projects/[id]/editor`, `/api/v1/scenes`), Catalog (`/api/v1/catalog`), Simulated Render Studio (`/api/v1/render(s)`), and Simulated Virtual Staging (`/api/v1/staging`) remain mounted on Express (now protected by `assertWorkspaceAccess`) even though hidden from project tabs in the MVP UI.
+   - `render.yaml` defaults `STORAGE_PROVIDER` to `s3` (requiring S3/R2/B2 env vars); if deploying without object storage, `STORAGE_PROVIDER=local` requires a persistent disk volume or files will be lost on container restarts.
+2. **Legacy 3D Studio Modules Removed:**
+   - The previously de-scoped 3D Scene Editor, Asset Catalog, Simulated Render Studio, and Simulated Virtual Staging modules (and their outdated docs/tests) have been removed to align the repository with the B2B SaaS platform architecture.
 
 ---
 
-## 3. Not Implemented (Missing Features)
+## 3. Notes on Newer B2B SaaS Additions
 
-- **Payment Processing & Invoicing:** No Stripe/Razorpay integration, checkout flow, invoice PDF generation, or payment status tracking on `ChangeOrder` or `Project`.
-- **Real-Time WebSockets (Socket.IO):** Mentioned in `AGENTS.md` as optional; not implemented. Notifications poll every 30 seconds (`NotificationBell.js`), and comments/revisions require page/action reload.
-- **Presigned S3 Upload/Download Endpoints:** `storageService.getPresignedUrl()` exists as a utility method, but no controller/route returns presigned URLs to the browser; all uploads pass through Express/Multer and downloads stream through Express.
-- **Multi-User Client Organizations Without Sharing `Workspace` Admin/PM Scope:** While `Organization` exists, `User` registration creates a 1-to-1 `Workspace` + `Organization`; there is no separate self-serve client invitation link for external client logins or granular workspace billing/plan enforcement (`Workspace.plan` is informational only).
-- **Automated Background Email Queue / Retries & Email Verification:** `emailService.js` sends emails inline/best-effort without a job queue, retry mechanism, or email-address verification upon signup.
-- **Production Cloud Deployment:** Per `TRACK.md`, live deployment to Vercel, Render, and MongoDB Atlas is still pending.
+- **Email Delivery:** `emailService.js` now supports the Brevo HTTPS REST API (`BREVO_API_KEY`) as primary transport with SMTP fallback, backed by `EmailOutbox` retries and signup email verification.
+- **Production Deployment:** Deployed on Render (`archvizon-backend`) and custom domain (`https://archvizon.cv`) with Backblaze B2 / S3-compatible storage support.
