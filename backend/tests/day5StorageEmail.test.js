@@ -43,10 +43,17 @@ describe('Day 5 — S3/R2 Storage Driver, Transactional Email & Review Link Disp
 
   describe('Health Check & Storage/Email Readiness', () => {
     it('GET /api/v1/health should expose storageProvider and emailConfigured flags', async () => {
-      const res = await request(app).get('/api/v1/health');
-      expect(res.status).toBe(200);
-      expect(res.body.data.storageProvider).toBeDefined();
-      expect(typeof res.body.data.emailConfigured).toBe('boolean');
+      const desc = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
+      Object.defineProperty(mongoose.connection, 'readyState', { value: 1, configurable: true });
+      try {
+        const res = await request(app).get('/api/v1/health');
+        expect(res.status).toBe(200);
+        expect(res.body.data.storageProvider).toBeDefined();
+        expect(typeof res.body.data.emailConfigured).toBe('boolean');
+      } finally {
+        if (desc) Object.defineProperty(mongoose.connection, 'readyState', desc);
+        else delete mongoose.connection.readyState;
+      }
     });
   });
 

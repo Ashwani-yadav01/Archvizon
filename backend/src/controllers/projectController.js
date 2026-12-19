@@ -128,6 +128,27 @@ class ProjectController {
       next(error);
     }
   }
+
+  async inviteClient(req, res, next) {
+    try {
+      const result = await projectService.inviteExternalClient(req.user, req.params.id, req.body);
+      return sendSuccess(res, 201, 'External client invitation sent', result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async downloadInvoice(req, res, next) {
+    try {
+      const { buffer, filename } = await projectService.generateProjectInvoice(req.user, req.params.id);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Length', buffer.length);
+      return res.send(buffer);
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 module.exports = new ProjectController();

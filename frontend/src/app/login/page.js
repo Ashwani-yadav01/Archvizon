@@ -23,6 +23,22 @@ export default function LoginPage() {
     }
   }, [isLoading, isAuthenticated, router]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    const verifyToken = sp.get('verifyToken');
+    if (verifyToken) {
+      authService
+        .verifyEmail(verifyToken)
+        .then(() => {
+          setForgotSuccess('Email verified successfully. You may now sign in.');
+        })
+        .catch((err) => {
+          setError(err?.message || 'Email verification failed or token expired.');
+        });
+    }
+  }, []);
+
   // Forgot password state
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
@@ -104,6 +120,13 @@ export default function LoginPage() {
             Access your studio workspace for agreements, client review links, pinned revisions, and change orders
           </p>
         </div>
+
+        {forgotSuccess && !showForgotModal && (
+          <div className="p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs flex items-start gap-2.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-500 dark:text-emerald-400 shrink-0 mt-0.5" />
+            <span>{forgotSuccess}</span>
+          </div>
+        )}
 
         {error && (
           <div className="p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-start gap-2.5">
@@ -227,9 +250,6 @@ export default function LoginPage() {
 
             {forgotStep === 1 ? (
               <form onSubmit={handleRequestResetToken} className="space-y-4">
-                <p className="text-xs text-slate-600 dark:text-slate-400">
-                  Enter your account email address. We will generate a secure reset token for your account.
-                </p>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Email Address</label>
                   <input

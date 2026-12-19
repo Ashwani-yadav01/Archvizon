@@ -10,6 +10,8 @@ router.use(authenticate);
 
 // Individual deliverable actions
 router.get('/:id', deliverableController.getDeliverableById);
+router.post('/:id/versions/presign', deliverableController.presignVersionUpload);
+router.post('/:id/versions/confirm', deliverableController.confirmVersionUpload);
 router.post('/:id/versions', upload.single('file'), deliverableController.uploadNewVersion);
 router.patch('/:id/status', deliverableController.updateDeliverableStatus);
 router.get('/:id/download', deliverableController.downloadDeliverable);

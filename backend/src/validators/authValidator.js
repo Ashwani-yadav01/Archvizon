@@ -57,7 +57,20 @@ const registerFirmValidator = [
     .withMessage('Invalid account role; must be PROJECT_MANAGER or FIRM_OWNER')
 ];
 
+const resetPasswordValidator = [
+  body('token')
+    .trim()
+    .notEmpty()
+    .withMessage('Reset token is required'),
+  body('newPassword')
+    .notEmpty()
+    .withMessage('New password is required')
+    .isLength({ min: 8 })
+    .withMessage('Password must be at least 8 characters long')
+];
+
 module.exports = {
   loginValidator,
-  registerFirmValidator
+  registerFirmValidator,
+  resetPasswordValidator
 };

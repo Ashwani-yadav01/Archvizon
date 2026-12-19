@@ -62,7 +62,6 @@ export default function FeedbackCommentsSection({
             {comments.length}
           </span>
         </div>
-        <span className="text-xs text-slate-500 font-mono">Real-time collaboration feed</span>
       </div>
 
       {error && (

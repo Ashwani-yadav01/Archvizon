@@ -11,12 +11,28 @@ const { authorize } = require('../src/middleware/rbac');
 
 describe('Archvizon Phase 1 — Foundation Tests', () => {
   describe('Health Check API', () => {
-    it('GET /api/v1/health should return 200 and healthy status', async () => {
+    it('GET /api/v1/health should return 200 and healthy status when database is connected', async () => {
+      const mongoose = require('mongoose');
+      const desc = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
+      Object.defineProperty(mongoose.connection, 'readyState', { value: 1, configurable: true });
+      try {
+        const res = await request(app).get('/api/v1/health');
+        expect(res.status).toBe(200);
+        expect(res.body.success).toBe(true);
+        expect(res.body.data.status).toBe('healthy');
+        expect(res.body.data.uptime).toBeDefined();
+      } finally {
+        if (desc) Object.defineProperty(mongoose.connection, 'readyState', desc);
+        else delete mongoose.connection.readyState;
+      }
+    });
+
+    it('GET /api/v1/health should return 503 and unhealthy status when database is disconnected', async () => {
       const res = await request(app).get('/api/v1/health');
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
-      expect(res.body.data.status).toBe('healthy');
-      expect(res.body.data.uptime).toBeDefined();
+      expect(res.status).toBe(503);
+      expect(res.body.success).toBe(false);
+      expect(res.body.data.status).toBe('unhealthy');
+      expect(res.body.data.database).toBe('disconnected');
     });
 
     it('should return 404 for unknown endpoints in standardized format', async () => {
@@ -239,6 +255,7 @@ describe('Archvizon Phase 1 — Foundation Tests', () => {
 
     it('authService.forgotPassword should not expose resetToken in production mode', async () => {
       const config = require('../src/config/env');
+      const emailService = require('../src/services/emailService');
       const prevEnv = config.env;
       config.env = 'production';
       const mockUser = {
@@ -247,6 +264,7 @@ describe('Archvizon Phase 1 — Foundation Tests', () => {
         save: jest.fn().mockResolvedValue(true)
       };
       const findSpy = jest.spyOn(User, 'findOne').mockResolvedValue(mockUser);
+      const emailSpy = jest.spyOn(emailService, 'sendPasswordResetEmail').mockResolvedValue({ sent: true });
 
       try {
         const result = await authService.forgotPassword('OWNER@XYZVIZ.COM');
@@ -255,6 +273,7 @@ describe('Archvizon Phase 1 — Foundation Tests', () => {
       } finally {
         config.env = prevEnv;
         findSpy.mockRestore();
+        emailSpy.mockRestore();
       }
     });
   });

@@ -1,4 +1,5 @@
 import api from './api';
+import { uploadWithPresignFallback } from '../utils/assetUrl';
 
 export const projectService = {
   async getProjects(params = {}) {
@@ -56,7 +57,12 @@ export const projectService = {
   },
 
   async uploadAsset(projectId, formData) {
-    const res = await api.upload(`/projects/${projectId}/assets`, formData);
+    const res = await uploadWithPresignFallback({
+      presignEndpoint: `/projects/${projectId}/assets/presign`,
+      confirmEndpoint: `/projects/${projectId}/assets/confirm`,
+      fallbackUploadEndpoint: `/projects/${projectId}/assets`,
+      formData
+    });
     return res.data;
   },
 
@@ -72,8 +78,7 @@ export const projectService = {
 
   getAssetDownloadUrl(assetId) {
     const baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1').replace(/\/$/, '');
-    const token = typeof window !== 'undefined' ? localStorage.getItem('archvizon_token') : null;
-    return `${baseUrl}/assets/${assetId}/download${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    return `${baseUrl}/assets/${assetId}/download`;
   },
 
   async updateStatus(projectId, statusData) {
@@ -114,6 +119,16 @@ export const projectService = {
   async lockAgreement(projectId) {
     const res = await api.post(`/projects/${projectId}/agreement/lock`, {});
     return res.data;
+  },
+
+  async inviteExternalClient(projectId, data) {
+    const res = await api.post(`/projects/${projectId}/client-invites`, data);
+    return res.data;
+  },
+
+  getInvoiceUrl(projectId) {
+    const baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1').replace(/\/$/, '');
+    return `${baseUrl}/projects/${projectId}/invoice`;
   }
 };
 

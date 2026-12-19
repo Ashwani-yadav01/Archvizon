@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const config = require('../config/env');
 const projectController = require('../controllers/projectController');
 const sceneController = require('../controllers/sceneController');
 const serviceRequestController = require('../controllers/serviceRequestController');
@@ -10,7 +11,8 @@ const revisionController = require('../controllers/revisionController');
 const changeOrderController = require('../controllers/changeOrderController');
 const commentController = require('../controllers/commentController');
 const { authenticate } = require('../middleware/auth');
-const { authorizeFirmLeadership } = require('../middleware/rbac');
+const { authorize, authorizeFirmLeadership } = require('../middleware/rbac');
+const { ROLES } = require('../constants/roles');
 const { validate } = require('../middleware/validate');
 const {
   validateCreateProject,
@@ -26,7 +28,7 @@ router.use(authenticate);
 router
   .route('/')
   .get(projectController.getProjects)
-  .post(authorizeFirmLeadership, validateCreateProject, validate, projectController.createProject);
+  .post(authorize(ROLES.FIRM_OWNER, ROLES.ADMIN), validateCreateProject, validate, projectController.createProject);
 
 router
   .route('/:id')
@@ -39,6 +41,8 @@ router.post('/:id/submit', projectController.submitProject);
 router.post('/:id/duplicate', projectController.duplicateProject);
 router.patch('/:id/thumbnail', projectController.updateThumbnail);
 router.post('/:id/agreement/lock', projectController.lockAgreement);
+router.post('/:id/client-invites', authorizeFirmLeadership, projectController.inviteClient);
+router.get('/:id/invoice', projectController.downloadInvoice);
 
 // Private client review link management
 router
@@ -47,8 +51,10 @@ router
   .delete(projectController.revokeReviewLink);
 router.post('/:id/review-link/send', projectController.sendReviewLinkEmail);
 
-// 3D Scene Route
-router.get('/:projectId/scene', sceneController.getSceneByProject);
+// 3D Scene Route (legacy de-scoped module gated behind ENABLE_LEGACY_STUDIO)
+if (config.enableLegacyStudio) {
+  router.get('/:projectId/scene', sceneController.getSceneByProject);
+}
 
 // Status transition & clarification workflow
 router.patch('/:id/status', projectController.updateProjectStatus);
@@ -78,6 +84,8 @@ router
   .delete(serviceRequestController.deleteServiceRequest);
 
 // --- Nested Project Assets Routes ---
+router.post('/:projectId/assets/presign', assetController.presignAssetUpload);
+router.post('/:projectId/assets/confirm', assetController.confirmAssetUpload);
 router
   .route('/:projectId/assets')
   .get(assetController.getProjectAssets)
@@ -86,6 +94,8 @@ router
 router.delete('/:projectId/assets/:assetId', assetController.deleteAsset);
 
 // --- Nested Project Deliverables Routes (Phase 4) ---
+router.post('/:projectId/deliverables/presign', deliverableController.presignDeliverableUpload);
+router.post('/:projectId/deliverables/confirm', deliverableController.confirmDeliverableUpload);
 router
   .route('/:projectId/deliverables')
   .get(deliverableController.getProjectDeliverables)

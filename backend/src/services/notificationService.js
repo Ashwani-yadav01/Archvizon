@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const Notification = require('../models/Notification');
+const realtimeService = require('./realtimeService');
 
 class NotificationService {
   /**
@@ -19,6 +20,14 @@ class NotificationService {
     });
 
     await notification.save();
+    realtimeService.emitToUser(recipientId, 'notification', {
+      _id: notification._id,
+      type: notification.type,
+      title: notification.title,
+      message: notification.message,
+      relatedProjectId: notification.relatedProjectId,
+      createdAt: notification.createdAt || new Date().toISOString()
+    });
     return notification;
   }
 
@@ -113,7 +122,8 @@ class NotificationService {
       const { ROLES } = require('../constants/roles');
 
       const staffFilter = {
-        role: { $in: [ROLES.ADMIN, ROLES.PROJECT_MANAGER] }
+        role: { $in: [ROLES.ADMIN, ROLES.PROJECT_MANAGER] },
+        accountStatus: 'ACTIVE'
       };
       if (workspaceId) {
         staffFilter.workspaceId = workspaceId;

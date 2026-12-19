@@ -6,6 +6,7 @@ const Assignment = require('../models/Assignment');
 const ActivityLog = require('../models/ActivityLog');
 const { ROLES } = require('../constants/roles');
 const notificationService = require('./notificationService');
+const realtimeService = require('./realtimeService');
 const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
 
 class CommentService {
@@ -27,9 +28,19 @@ class CommentService {
 
     const userId = (user._id || user.id).toString();
     const isOwner = project.ownerId.toString() === userId;
+    const isInvitedClient = (project.invitedClientIds || []).some((id) => id.toString() === userId);
+    const isSameOrg = Boolean(
+      user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString()
+    );
     const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER;
 
-    if (user.role === ROLES.FIRM_OWNER && !isOwner) {
+    if (user.accountType === 'EXTERNAL_CLIENT' && !isInvitedClient && !isOwner) {
+      const error = new Error('Access denied: You were not invited to this project');
+      error.statusCode = 403;
+      throw error;
+    }
+
+    if (user.role === ROLES.FIRM_OWNER && !isOwner && !isSameOrg && !isInvitedClient) {
       const error = new Error('Access denied: You do not have permission to access this project');
       error.statusCode = 403;
       throw error;
@@ -114,6 +125,11 @@ class CommentService {
     });
 
     await comment.save();
+    realtimeService.emitToProject(project._id, 'comment', {
+      commentId: comment._id,
+      deliverableId: validDeliverableId,
+      isInternal: finalIsInternal
+    });
 
     const userId = (user._id || user.id).toString();
 

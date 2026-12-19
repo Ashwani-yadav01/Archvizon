@@ -48,6 +48,13 @@ const projectSchema = new mongoose.Schema(
       default: null,
       index: true
     },
+    invitedClientIds: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+        index: true
+      }
+    ],
     agreement: {
       budget: {
         type: Number,

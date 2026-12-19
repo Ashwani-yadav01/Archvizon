@@ -1,4 +1,5 @@
 const User = require('../models/User');
+const Organization = require('../models/Organization');
 const { ALL_ROLES } = require('../constants/roles');
 const { escapeRegex } = require('../utils/regex');
 const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
@@ -11,7 +12,8 @@ class UserService {
     }
     if (workspaceId) {
       query.workspaceId = workspaceId;
-    } else if (organizationId) {
+    }
+    if (organizationId) {
       query.organizationId = organizationId;
     }
     if (search && search.trim()) {
@@ -62,6 +64,12 @@ class UserService {
     }
 
     if (actor) {
+      const actorId = (actor._id || actor.id || '').toString();
+      if (actorId && actorId === id.toString()) {
+        const error = new Error('You cannot change your own account role');
+        error.statusCode = 400;
+        throw error;
+      }
       const target = await User.findById(id);
       if (!target) {
         const error = new Error('User not found');
@@ -69,6 +77,13 @@ class UserService {
         throw error;
       }
       assertWorkspaceAccess(actor, target, 'user');
+    }
+
+    const ownsOrg = await Organization.exists({ ownerId: id });
+    if (ownsOrg) {
+      const error = new Error('Cannot change the role of an organization owner. Transfer ownership first.');
+      error.statusCode = 400;
+      throw error;
     }
 
     const user = await User.findByIdAndUpdate(

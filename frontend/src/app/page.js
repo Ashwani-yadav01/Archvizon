@@ -86,9 +86,6 @@ export default function Home() {
                 <li className="flex items-center gap-2">
                   <CheckCircle2 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" /> Live remaining revision round counter
                 </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" /> Multi-tenant studio workspace isolation
-                </li>
               </ul>
             </div>
 
@@ -102,12 +99,12 @@ export default function Home() {
                   Pin-on-Image Client Review
                 </h3>
                 <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Share one private <code className="font-mono">/review/[token]</code> link. Clients click directly on renders to leave numbered pins with zero login friction.
+                  Share one private link. Clients click directly on renders to leave numbered pins with zero login friction.
                 </p>
               </div>
               <ul className="mt-6 pt-6 border-t border-slate-200 dark:border-slate-800/60 space-y-2 text-xs text-slate-600 dark:text-slate-400">
                 <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" /> Numbered (x, y) annotations on renders
+                  <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" /> Numbered annotations on renders
                 </li>
                 <li className="flex items-center gap-2">
                   <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" /> Internal studio drafts &amp; notes stay hidden
@@ -173,19 +170,18 @@ export default function Home() {
               </div>
               <div className="mt-6 pt-6 border-t border-slate-200 dark:border-slate-800/60 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 font-mono">
                 <span>Rotate or Revoke Anytime</span>
-                <span className="text-sky-600 dark:text-sky-400 font-semibold">Email Dispatch Ready</span>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 4-Step Studio Workflow */}
+      {/* Studio Workflow */}
       <section className="py-20 border-t border-slate-200 bg-white dark:border-slate-900 dark:bg-slate-900/40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-16">
             <h2 className="text-xs font-mono uppercase tracking-widest text-sky-600 dark:text-sky-400 mb-2 font-semibold">
-              6-Step Studio Workflow
+              Studio Workflow
             </h2>
             <p className="text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
               From Agreement Baseline to Final Delivery

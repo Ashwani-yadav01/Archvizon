@@ -1,13 +1,15 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Link2, Copy, Check, RefreshCw, ShieldOff, ExternalLink, AlertTriangle, Mail, CheckCircle2 } from 'lucide-react';
+import { Link2, Copy, Check, RefreshCw, ShieldOff, ExternalLink, AlertTriangle, Mail, CheckCircle2, UserPlus } from 'lucide-react';
 import projectService from '../../services/projectService';
 
 export default function ReviewLinkCard({ project, canManage = false, onUpdated }) {
   const [loading, setLoading] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
   const [clientEmail, setClientEmail] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [invitingClient, setInvitingClient] = useState(false);
   const [copied, setCopied] = useState(false);
   const [emailStatus, setEmailStatus] = useState('');
   const [error, setError] = useState('');
@@ -63,7 +65,7 @@ export default function ReviewLinkCard({ project, canManage = false, onUpdated }
       if (res?.emailResult?.sent) {
         setEmailStatus(`Review link sent to ${res.recipientEmail}.`);
       } else {
-        setEmailStatus(`Link prepared for ${res.recipientEmail} (configure SMTP env vars to send live emails).`);
+        setEmailStatus(`Link prepared for ${res.recipientEmail}.`);
       }
       setClientEmail('');
       if (onUpdated) await onUpdated();
@@ -71,6 +73,27 @@ export default function ReviewLinkCard({ project, canManage = false, onUpdated }
       setError(err?.message || 'Failed to dispatch review link email');
     } finally {
       setSendingEmail(false);
+    }
+  };
+
+  const handleInviteExternalClient = async (e) => {
+    e.preventDefault();
+    if (!inviteEmail.trim()) return;
+    try {
+      setInvitingClient(true);
+      setError('');
+      setEmailStatus('');
+      const res = await projectService.inviteExternalClient(project._id, {
+        email: inviteEmail.trim(),
+        clientName: project.agreement?.clientName || ''
+      });
+      setEmailStatus(`Client account invitation prepared for ${res.email}.`);
+      setInviteEmail('');
+      if (onUpdated) await onUpdated();
+    } catch (err) {
+      setError(err?.message || 'Failed to send client account invite');
+    } finally {
+      setInvitingClient(false);
     }
   };
 
@@ -182,23 +205,43 @@ export default function ReviewLinkCard({ project, canManage = false, onUpdated }
           </div>
 
           {canManage && (
-            <form onSubmit={handleSendEmail} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <input
-                type="email"
-                value={clientEmail}
-                onChange={(e) => setClientEmail(e.target.value)}
-                placeholder="Client email (e.g., client@abcdevelopers.com)"
-                className="arch-input text-xs flex-1"
-              />
-              <button
-                type="submit"
-                disabled={sendingEmail || !clientEmail.trim()}
-                className="arch-button-secondary text-xs py-2 px-3 flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
-              >
-                <Mail className="w-3.5 h-3.5 text-sky-400" />
-                <span>{sendingEmail ? 'Sending...' : 'Email Link to Client'}</span>
-              </button>
-            </form>
+            <div className="space-y-2">
+              <form onSubmit={handleSendEmail} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <input
+                  type="email"
+                  value={clientEmail}
+                  onChange={(e) => setClientEmail(e.target.value)}
+                  placeholder="Client email (e.g., client@abcdevelopers.com)"
+                  className="arch-input text-xs flex-1"
+                />
+                <button
+                  type="submit"
+                  disabled={sendingEmail || !clientEmail.trim()}
+                  className="arch-button-secondary text-xs py-2 px-3 flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
+                >
+                  <Mail className="w-3.5 h-3.5 text-sky-400" />
+                  <span>{sendingEmail ? 'Sending...' : 'Email Link to Client'}</span>
+                </button>
+              </form>
+
+              <form onSubmit={handleInviteExternalClient} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <input
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="Invite client with dedicated login"
+                  className="arch-input text-xs flex-1"
+                />
+                <button
+                  type="submit"
+                  disabled={invitingClient || !inviteEmail.trim()}
+                  className="arch-button-secondary text-xs py-2 px-3 flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
+                >
+                  <UserPlus className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>{invitingClient ? 'Inviting...' : 'Invite Client Account'}</span>
+                </button>
+              </form>
+            </div>
           )}
         </div>
       )}

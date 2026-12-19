@@ -1,15 +1,30 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../contexts/AuthContext';
+import authService from '../../services/authService';
 import StatusBadge from './StatusBadge';
 import ThemeToggle from './ThemeToggle';
 import NotificationBell from '../notifications/NotificationBell';
-import { Layers, LogOut, LayoutDashboard } from 'lucide-react';
+import { Layers, LogOut, LayoutDashboard, MailWarning } from 'lucide-react';
 
 export default function Navbar() {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
+  const [resending, setResending] = useState(false);
+  const [verifyMessage, setVerifyMessage] = useState('');
+
+  const handleResendVerification = async () => {
+    try {
+      setResending(true);
+      await authService.resendVerification();
+      setVerifyMessage('Verification email sent. Please check your inbox.');
+    } catch (err) {
+      setVerifyMessage(err?.message || 'Unable to resend verification email.');
+    } finally {
+      setResending(false);
+    }
+  };
 
   return (
     <nav className="border-b border-slate-200 bg-white/90 dark:border-slate-800 dark:bg-slate-950/80 backdrop-blur-md sticky top-0 z-50 transition-colors">
@@ -96,6 +111,26 @@ export default function Navbar() {
           </div>
         </div>
       </div>
+
+      {isAuthenticated && user?.isEmailVerified === false && (
+        <div className="bg-amber-950/90 border-t border-amber-800/70 px-4 py-2 text-xs text-amber-200">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-2">
+              <MailWarning className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>Please verify your email address ({user.email}) to ensure uninterrupted notifications.</span>
+              {verifyMessage && <span className="text-emerald-300 font-medium">{verifyMessage}</span>}
+            </span>
+            <button
+              type="button"
+              onClick={handleResendVerification}
+              disabled={resending}
+              className="px-2.5 py-1 rounded bg-amber-800/60 hover:bg-amber-700/70 text-amber-100 font-medium transition disabled:opacity-50"
+            >
+              {resending ? 'Sending...' : 'Resend verification'}
+            </button>
+          </div>
+        </div>
+      )}
     </nav>
   );
 }

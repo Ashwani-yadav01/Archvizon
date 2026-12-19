@@ -10,6 +10,7 @@ const { ROLES } = require('../constants/roles');
 const { PROJECT_STATUSES, isValidTransition } = require('../constants/projectStatuses');
 const notificationService = require('./notificationService');
 const emailService = require('./emailService');
+const realtimeService = require('./realtimeService');
 const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
 const { resolveRevisionPin, getLatestDeliverablePerTrack, evaluateRevisionRoundLimit } = require('../utils/revisionHelpers');
 
@@ -35,9 +36,19 @@ class RevisionService {
 
     const userId = (user._id || user.id).toString();
     const isOwner = project.ownerId.toString() === userId;
+    const isInvitedClient = (project.invitedClientIds || []).some((id) => id.toString() === userId);
+    const isSameOrg = Boolean(
+      user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString()
+    );
     const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER;
 
-    if (user.role === ROLES.FIRM_OWNER && !isOwner) {
+    if (user.accountType === 'EXTERNAL_CLIENT' && !isInvitedClient && !isOwner) {
+      const error = new Error('Access denied: You were not invited to this project');
+      error.statusCode = 403;
+      throw error;
+    }
+
+    if (user.role === ROLES.FIRM_OWNER && !isOwner && !isSameOrg && !isInvitedClient) {
       const error = new Error('Access denied: You do not have permission to access this project');
       error.statusCode = 403;
       throw error;
@@ -84,8 +95,11 @@ class RevisionService {
     assertWorkspaceAccess(user, project, 'project');
     const userId = (user._id || user.id).toString();
     const isOwner = project.ownerId.toString() === userId;
+    const isSameOrg = Boolean(
+      user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString()
+    );
 
-    if (!isOwner && user.role !== ROLES.ADMIN && user.role !== ROLES.PROJECT_MANAGER) {
+    if (!isOwner && !isSameOrg && user.role !== ROLES.ADMIN && user.role !== ROLES.PROJECT_MANAGER) {
       const error = new Error('Access denied: Only the firm owner or project manager can request revisions');
       error.statusCode = 403;
       throw error;
@@ -117,6 +131,10 @@ class RevisionService {
     });
 
     await revision.save();
+    realtimeService.emitToProject(project._id, 'revision', {
+      revisionId: revision._id,
+      deliverableId: deliverable._id
+    });
 
     // Update deliverable status to REVISION_REQUESTED
     deliverable.reviewStatus = 'REVISION_REQUESTED';
@@ -311,6 +329,10 @@ class RevisionService {
     revision.assessmentReason = String(assessmentReason || '').trim();
 
     await revision.save();
+    realtimeService.emitToProject(project._id, 'revision', {
+      revisionId: revision._id,
+      deliverableId: revision.deliverableId?._id || revision.deliverableId || null
+    });
 
     if (project.ownerId) {
       await notificationService.createNotification({
@@ -420,6 +442,10 @@ class RevisionService {
     revision.status = status || 'RESOLVED';
 
     await revision.save();
+    realtimeService.emitToProject(project._id, 'revision', {
+      revisionId: revision._id,
+      deliverableId: revision.deliverableId?._id || revision.deliverableId || null
+    });
 
     // Notify firm owner of response
     await notificationService.createNotification({
@@ -472,8 +498,11 @@ class RevisionService {
     assertWorkspaceAccess(user, project, 'project');
     const userId = (user._id || user.id).toString();
     const isOwner = project.ownerId.toString() === userId;
+    const isSameOrg = Boolean(
+      user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString()
+    );
 
-    if (!isOwner && user.role !== ROLES.ADMIN) {
+    if (!isOwner && !isSameOrg && user.role !== ROLES.ADMIN) {
       const error = new Error('Access denied: Only the firm owner can approve deliverables');
       error.statusCode = 403;
       throw error;

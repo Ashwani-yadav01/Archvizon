@@ -3,7 +3,6 @@
 import React, { useState, useEffect } from 'react';
 import {
   Building2,
-  Users,
   Mail,
   Trash2,
   CheckCircle2,
@@ -14,7 +13,8 @@ import {
   Copy,
   KeyRound,
   Eye,
-  EyeOff
+  EyeOff,
+  Edit3
 } from 'lucide-react';
 import organizationService from '../../services/organizationService';
 
@@ -31,7 +31,7 @@ export default function OrganizationWorkspace({ currentUser }) {
   const [createPhone, setCreatePhone] = useState('');
   const [creating, setCreating] = useState(false);
 
-  // Direct Provision Modal state (Option 1)
+  // Direct Create Employee Modal state
   const [isProvisionOpen, setIsProvisionOpen] = useState(false);
   const [provisionData, setProvisionData] = useState({
     name: '',
@@ -39,7 +39,8 @@ export default function OrganizationWorkspace({ currentUser }) {
     role: 'VISUALIZATION_ARTIST',
     password: ''
   });
-  const [showPassword, setShowPassword] = useState(false);
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [showPassword, setShowPassword] = useState(true);
   const [provisioning, setProvisioning] = useState(false);
   const [provisionError, setProvisionError] = useState('');
   const [lastProvisioned, setLastProvisioned] = useState(null);
@@ -50,6 +51,17 @@ export default function OrganizationWorkspace({ currentUser }) {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState('');
+
+  // Edit / modify member modal state
+  const [editingMember, setEditingMember] = useState(null);
+  const [editMemberForm, setEditMemberForm] = useState({
+    name: '',
+    phone: '',
+    role: 'VISUALIZATION_ARTIST',
+    accountStatus: 'ACTIVE'
+  });
+  const [savingMember, setSavingMember] = useState(false);
+  const [editMemberError, setEditMemberError] = useState('');
 
   const fetchOrganization = async () => {
     try {
@@ -92,6 +104,26 @@ export default function OrganizationWorkspace({ currentUser }) {
     }
   };
 
+  const buildEmployeeEmail = (employeeName, withRandom = false) => {
+    const nameSlug = String(employeeName || 'employee')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '.')
+      .replace(/^\.+|\.+$/g, '') || 'employee';
+    const orgSlug = String(organization?.name || 'studio')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '') || 'studio';
+    const suffix = withRandom ? `.${Math.floor(1000 + Math.random() * 9000)}` : '';
+    return `${nameSlug}${suffix}@${orgSlug}.archvizon.com`;
+  };
+
+  const generateRandomEmail = (withRandom = true) => {
+    const generated = buildEmployeeEmail(provisionData.name, withRandom);
+    setProvisionData((prev) => ({ ...prev, email: generated }));
+    setEmailTouched(false);
+  };
+
   const generateRandomPassword = () => {
     const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%';
     let pwd = 'AV-';
@@ -106,7 +138,10 @@ export default function OrganizationWorkspace({ currentUser }) {
     if (!organization) return;
     setProvisionError('');
 
-    if (provisionData.password.length < 8) {
+    const trimmedEmail = provisionData.email.trim();
+    const trimmedPassword = provisionData.password;
+
+    if (trimmedPassword && trimmedPassword.length < 8) {
       setProvisionError('Temporary password must be at least 8 characters long');
       return;
     }
@@ -115,17 +150,20 @@ export default function OrganizationWorkspace({ currentUser }) {
       setProvisioning(true);
       const res = await organizationService.provisionMember(organization._id, {
         name: provisionData.name.trim(),
-        email: provisionData.email.trim(),
+        ...(trimmedEmail ? { email: trimmedEmail } : {}),
         role: provisionData.role,
-        password: provisionData.password
+        ...(trimmedPassword ? { password: trimmedPassword } : {})
       });
 
-      setOrganization(res.data?.organization || res.organization || organization);
+      const updatedOrg = res.data?.organization || res.organization || organization;
+      const createdMember = res.data?.member || res.member || {};
+
+      setOrganization(updatedOrg);
       setLastProvisioned({
-        name: provisionData.name.trim(),
-        email: provisionData.email.trim(),
-        role: provisionData.role,
-        password: provisionData.password
+        name: createdMember.name || provisionData.name.trim(),
+        email: createdMember.email || trimmedEmail,
+        role: createdMember.role || provisionData.role,
+        password: createdMember.temporaryPassword || trimmedPassword
       });
       setProvisionData({
         name: '',
@@ -133,10 +171,12 @@ export default function OrganizationWorkspace({ currentUser }) {
         role: 'VISUALIZATION_ARTIST',
         password: ''
       });
-      setSuccessMsg(`Team member successfully provisioned for ${organization.name}!`);
+      setEmailTouched(false);
+      setIsProvisionOpen(false);
+      setSuccessMsg(`Employee account created for ${createdMember.name || provisionData.name.trim()}!`);
       setTimeout(() => setSuccessMsg(''), 5000);
     } catch (err) {
-      setProvisionError(err?.response?.data?.message || err.message || 'Failed to provision team member');
+      setProvisionError(err?.response?.data?.message || err.message || 'Failed to create employee account');
     } finally {
       setProvisioning(false);
     }
@@ -196,6 +236,40 @@ export default function OrganizationWorkspace({ currentUser }) {
     }
   };
 
+  const openEditMember = (member) => {
+    setEditingMember(member);
+    setEditMemberForm({
+      name: member.name || '',
+      phone: member.phone || '',
+      role: member.role || 'VISUALIZATION_ARTIST',
+      accountStatus: member.accountStatus || 'ACTIVE'
+    });
+    setEditMemberError('');
+  };
+
+  const handleEditMemberSubmit = async (e) => {
+    e.preventDefault();
+    if (!organization || !editingMember) return;
+    try {
+      setSavingMember(true);
+      setEditMemberError('');
+      const updated = await organizationService.updateMember(organization._id, editingMember._id, {
+        name: editMemberForm.name.trim(),
+        phone: editMemberForm.phone.trim(),
+        role: editMemberForm.role,
+        accountStatus: editMemberForm.accountStatus
+      });
+      setOrganization(updated);
+      setEditingMember(null);
+      setSuccessMsg(`${editMemberForm.name.trim()} updated successfully.`);
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } catch (err) {
+      setEditMemberError(err?.response?.data?.message || err.message || 'Failed to update member');
+    } finally {
+      setSavingMember(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="arch-card p-12 text-center text-slate-500 dark:text-slate-400">
@@ -205,12 +279,17 @@ export default function OrganizationWorkspace({ currentUser }) {
     );
   }
 
-  const isOwner = organization && (
-    organization.ownerId?._id === currentUser?._id ||
-    organization.ownerId?.id === currentUser?.id ||
-    organization.ownerId === currentUser?._id ||
-    currentUser?.role === 'ADMIN'
+  const currentUserId = (currentUser?._id || currentUser?.id || '').toString();
+  const orgIdStr = (organization?._id || organization?.id || '').toString();
+  const orgOwnerId = (organization?.ownerId?._id || organization?.ownerId?.id || organization?.ownerId || '').toString();
+  const userOrgId = (currentUser?.organizationId?._id || currentUser?.organizationId?.id || currentUser?.organizationId || '').toString();
+  const isFirmOwnerOfOrg = Boolean(
+    organization &&
+    currentUser?.role === 'FIRM_OWNER' &&
+    ((currentUserId && orgOwnerId && currentUserId === orgOwnerId) ||
+      (orgIdStr && userOrgId && orgIdStr === userOrgId))
   );
+  const isOwner = isFirmOwnerOfOrg || Boolean(organization && currentUser?.role === 'ADMIN');
 
   return (
     <div className="space-y-6">
@@ -230,6 +309,15 @@ export default function OrganizationWorkspace({ currentUser }) {
 
       {/* State 1: No Organization Joined Yet */}
       {!organization ? (
+        !['FIRM_OWNER', 'ADMIN'].includes(currentUser?.role) ? (
+          <div className="arch-card p-8 max-w-xl mx-auto text-center space-y-2 shadow-lg">
+            <Building2 className="w-8 h-8 text-slate-400 mx-auto" />
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">No Organization Assigned</h3>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Only a Firm Owner can create a firm workspace or add team members.
+            </p>
+          </div>
+        ) : (
         <div className="arch-card p-8 max-w-xl mx-auto space-y-6 shadow-lg">
           <div className="text-center space-y-2">
             <div className="w-12 h-12 rounded-2xl bg-sky-50 dark:bg-sky-950 border border-sky-200 dark:border-sky-800 flex items-center justify-center text-sky-600 dark:text-sky-400 mx-auto">
@@ -303,6 +391,7 @@ export default function OrganizationWorkspace({ currentUser }) {
             </button>
           </form>
         </div>
+        )
       ) : (
         /* State 2: Organization Active */
         <div className="space-y-6">
@@ -339,14 +428,23 @@ export default function OrganizationWorkspace({ currentUser }) {
               <div className="flex items-center gap-2 shrink-0 flex-wrap">
                 <button
                   onClick={() => {
+                    setProvisionError('');
+                    setEmailTouched(false);
+                    setProvisionData({
+                      name: '',
+                      email: '',
+                      role: 'VISUALIZATION_ARTIST',
+                      password: ''
+                    });
+                    setShowPassword(true);
+                    generateRandomPassword();
                     setIsProvisionOpen(true);
                     setLastProvisioned(null);
-                    generateRandomPassword();
                   }}
                   className="arch-button-primary text-xs py-2 px-3.5 flex items-center gap-1.5"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  <span>Provision Team Member</span>
+                  <span>Create Employee</span>
                 </button>
 
                 <button
@@ -367,7 +465,7 @@ export default function OrganizationWorkspace({ currentUser }) {
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   <span className="text-xs font-bold text-slate-900 dark:text-white">
-                    Team Member Created: {lastProvisioned.name}
+                    Employee Created: {lastProvisioned.name}
                   </span>
                 </div>
                 <button
@@ -379,34 +477,24 @@ export default function OrganizationWorkspace({ currentUser }) {
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs font-mono bg-white dark:bg-slate-900 p-3 rounded-lg border border-slate-200 dark:border-slate-800">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs font-mono bg-white dark:bg-slate-900 p-3 rounded-lg border border-slate-200 dark:border-slate-800">
                 <div>
                   <span className="text-[10px] text-slate-400 block uppercase">Email</span>
                   <span className="text-slate-800 dark:text-slate-200 font-semibold">{lastProvisioned.email}</span>
                 </div>
                 <div>
                   <span className="text-[10px] text-slate-400 block uppercase">Temporary Password</span>
-                  <span className="text-sky-600 dark:text-sky-400 font-semibold">{lastProvisioned.password}</span>
+                  <span className="text-sky-600 dark:text-sky-400 font-semibold">
+                    {lastProvisioned.password || 'Existing account password'}
+                  </span>
                 </div>
                 <div>
                   <span className="text-[10px] text-slate-400 block uppercase">Role</span>
                   <span className="text-amber-600 dark:text-amber-400 font-semibold">{lastProvisioned.role}</span>
                 </div>
-                <div>
-                  <span className="text-[10px] text-slate-400 block uppercase">Sign In Portal</span>
-                  <span className="text-slate-600 dark:text-slate-300">/login</span>
-                </div>
               </div>
             </div>
           )}
-
-          {/* Shared Access Explainer Strip */}
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
-            <Users className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
-            <p className="leading-relaxed text-[11px]">
-              <strong>Firm Hierarchy:</strong> Firm Owners create projects and assign <strong>Project Managers</strong> and <strong>Visualization Artists</strong>. Project Managers coordinate multiple Artists and report deliverables to the Firm Owner; Artists create 3D scenes, staging, renders, and walkthroughs.
-            </p>
-          </div>
 
           {/* Team Members List */}
           <div className="arch-card p-6 space-y-4">
@@ -418,7 +506,8 @@ export default function OrganizationWorkspace({ currentUser }) {
 
             <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {organization.memberIds?.map((member) => {
-                const isMemberOwner = (member._id || member.id) === (organization.ownerId?._id || organization.ownerId?.id || organization.ownerId);
+                const memberIdStr = (member._id || member.id || '').toString();
+                const isMemberOwner = Boolean(memberIdStr && orgOwnerId && memberIdStr === orgOwnerId);
 
                 return (
                   <div key={member._id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -427,11 +516,16 @@ export default function OrganizationWorkspace({ currentUser }) {
                         {member.name ? member.name[0].toUpperCase() : 'U'}
                       </div>
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-xs font-semibold text-slate-900 dark:text-white">{member.name}</span>
                           {isMemberOwner && (
                             <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
                               Firm Owner
+                            </span>
+                          )}
+                          {member.accountStatus === 'SUSPENDED' && (
+                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                              Suspended
                             </span>
                           )}
                         </div>
@@ -439,7 +533,7 @@ export default function OrganizationWorkspace({ currentUser }) {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2 sm:gap-3">
                       {isOwner && !isMemberOwner ? (
                         <select
                           value={member.role}
@@ -449,6 +543,7 @@ export default function OrganizationWorkspace({ currentUser }) {
                         >
                           <option value="VISUALIZATION_ARTIST">Visualization Artist</option>
                           <option value="PROJECT_MANAGER">Project Manager</option>
+                          <option value="FIRM_OWNER">Firm Owner</option>
                         </select>
                       ) : (
                         <span className="text-[10px] font-mono px-2.5 py-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-semibold">
@@ -457,13 +552,24 @@ export default function OrganizationWorkspace({ currentUser }) {
                       )}
 
                       {isOwner && !isMemberOwner && (
-                        <button
-                          onClick={() => handleRemoveMember(member._id, member.name)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
-                          title="Remove from organization"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditMember(member)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-sky-500 hover:bg-sky-50 dark:hover:bg-sky-950/40 transition"
+                            title="Modify member"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveMember(member._id, member.name)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+                            title="Remove from organization"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>
@@ -490,9 +596,9 @@ export default function OrganizationWorkspace({ currentUser }) {
                 <UserPlus className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">Provision Team Member</h3>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">Create Employee</h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Create login credentials directly for an artist or manager in {organization?.name}.
+                  Generate or customize login credentials for a team member in {organization?.name}.
                 </p>
               </div>
             </div>
@@ -512,7 +618,14 @@ export default function OrganizationWorkspace({ currentUser }) {
                     type="text"
                     required
                     value={provisionData.name}
-                    onChange={(e) => setProvisionData({ ...provisionData, name: e.target.value })}
+                    onChange={(e) => {
+                      const nextName = e.target.value;
+                      setProvisionData((prev) => ({
+                        ...prev,
+                        name: nextName,
+                        email: emailTouched ? prev.email : (nextName.trim().length >= 2 ? buildEmployeeEmail(nextName, false) : '')
+                      }));
+                    }}
                     placeholder="e.g. Alex Henderson"
                     className="arch-input text-xs"
                   />
@@ -525,20 +638,35 @@ export default function OrganizationWorkspace({ currentUser }) {
                     onChange={(e) => setProvisionData({ ...provisionData, role: e.target.value })}
                     className="arch-input text-xs"
                   >
-                    <option value="VISUALIZATION_ARTIST">Visualization Artist (3D, Staging &amp; Renders)</option>
-                    <option value="PROJECT_MANAGER">Project Manager (Assigns Tasks &amp; Reports)</option>
+                    <option value="VISUALIZATION_ARTIST">Visualization Artist</option>
+                    <option value="PROJECT_MANAGER">Project Manager</option>
+                    <option value="FIRM_OWNER">Firm Owner</option>
                   </select>
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Work Email Address *</label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Work Email Address (auto-generated if blank)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => generateRandomEmail(true)}
+                    className="text-[11px] text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1"
+                  >
+                    <Mail className="w-3 h-3" />
+                    <span>Generate Email</span>
+                  </button>
+                </div>
                 <input
                   type="email"
-                  required
                   value={provisionData.email}
-                  onChange={(e) => setProvisionData({ ...provisionData, email: e.target.value })}
-                  placeholder="alex@yourfirm.com"
+                  onChange={(e) => {
+                    setEmailTouched(true);
+                    setProvisionData({ ...provisionData, email: e.target.value });
+                  }}
+                  placeholder="Auto-generated from name (or type custom email)"
                   className="arch-input text-xs"
                 />
               </div>
@@ -546,7 +674,7 @@ export default function OrganizationWorkspace({ currentUser }) {
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Temporary Password * (min. 8 chars)
+                    Temporary Password (min. 8 chars, auto-generated if blank)
                   </label>
                   <button
                     type="button"
@@ -560,10 +688,9 @@ export default function OrganizationWorkspace({ currentUser }) {
                 <div className="relative">
                   <input
                     type={showPassword ? 'text' : 'password'}
-                    required
                     value={provisionData.password}
                     onChange={(e) => setProvisionData({ ...provisionData, password: e.target.value })}
-                    placeholder="••••••••"
+                    placeholder="Auto-generated password"
                     className="arch-input text-xs pr-10"
                   />
                   <button
@@ -575,10 +702,6 @@ export default function OrganizationWorkspace({ currentUser }) {
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
-              </div>
-
-              <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-400">
-                The member can immediately sign in at <code>/login</code> using these credentials. You will be given a copyable summary card to share with them upon creation.
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
@@ -595,7 +718,7 @@ export default function OrganizationWorkspace({ currentUser }) {
                   className="arch-button-primary text-xs py-2 px-4 flex items-center gap-1.5"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  <span>{provisioning ? 'Creating Member...' : 'Create & Provision Account'}</span>
+                  <span>{provisioning ? 'Creating Employee...' : 'Create Employee Account'}</span>
                 </button>
               </div>
             </form>
@@ -658,6 +781,104 @@ export default function OrganizationWorkspace({ currentUser }) {
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   <span>{inviting ? 'Adding...' : 'Add Member'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* ---------------- MODAL 3: MODIFY MEMBER ---------------- */}
+      {editingMember && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 dark:bg-black/80 backdrop-blur-sm">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl relative">
+            <button
+              type="button"
+              onClick={() => setEditingMember(null)}
+              className="absolute top-4 right-4 text-slate-400 hover:text-slate-900 dark:hover:text-white"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-3 mb-4">
+              <div className="p-2.5 rounded-xl bg-sky-50 dark:bg-sky-950 border border-sky-200 dark:border-sky-800 text-sky-600 dark:text-sky-400">
+                <Edit3 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">Modify Team Member</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{editingMember.email}</p>
+              </div>
+            </div>
+
+            {editMemberError && (
+              <div className="mb-4 p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-xl text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{editMemberError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleEditMemberSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Full Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={editMemberForm.name}
+                  onChange={(e) => setEditMemberForm({ ...editMemberForm, name: e.target.value })}
+                  className="arch-input text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Phone</label>
+                <input
+                  type="tel"
+                  value={editMemberForm.phone}
+                  onChange={(e) => setEditMemberForm({ ...editMemberForm, phone: e.target.value })}
+                  className="arch-input text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Role</label>
+                  <select
+                    value={editMemberForm.role}
+                    onChange={(e) => setEditMemberForm({ ...editMemberForm, role: e.target.value })}
+                    className="arch-input text-xs"
+                  >
+                    <option value="VISUALIZATION_ARTIST">Visualization Artist</option>
+                    <option value="PROJECT_MANAGER">Project Manager</option>
+                    <option value="FIRM_OWNER">Firm Owner</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Account Status</label>
+                  <select
+                    value={editMemberForm.accountStatus}
+                    onChange={(e) => setEditMemberForm({ ...editMemberForm, accountStatus: e.target.value })}
+                    className="arch-input text-xs"
+                  >
+                    <option value="ACTIVE">Active</option>
+                    <option value="SUSPENDED">Suspended</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setEditingMember(null)}
+                  className="arch-button-secondary text-xs py-2 px-4"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingMember}
+                  className="arch-button-primary text-xs py-2 px-4"
+                >
+                  {savingMember ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>

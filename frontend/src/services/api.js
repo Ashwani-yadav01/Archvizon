@@ -6,56 +6,38 @@ class ApiClient {
   }
 
   getToken() {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('archvizon_token');
-    }
     return null;
   }
 
-  setToken(token) {
-    if (typeof window !== 'undefined') {
-      if (token) {
-        localStorage.setItem('archvizon_token', token);
-      } else {
-        localStorage.removeItem('archvizon_token');
-      }
-    }
+  setToken() {
+    // Authentication uses HttpOnly cookies managed by the backend
   }
 
   async request(endpoint, options = {}) {
     const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
     const url = `${this.baseUrl}${cleanEndpoint}`;
-    const token = this.getToken();
 
     const headers = {
       'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers
     };
 
-    try {
-      const response = await fetch(url, {
-        ...options,
-        headers
-      });
+    const response = await fetch(url, {
+      ...options,
+      credentials: 'include',
+      headers
+    });
 
-      const data = await response.json().catch(() => ({}));
+    const data = await response.json().catch(() => ({}));
 
-      if (!response.ok) {
-        const error = new Error(data.message || `Request failed with status ${response.status}`);
-        error.status = response.status;
-        error.errors = data.errors || [];
-        throw error;
-      }
-
-      return data;
-    } catch (error) {
-      if (error.status === 401 && typeof window !== 'undefined') {
-        // Automatically clear token on 401 unauthorized
-        this.setToken(null);
-      }
+    if (!response.ok) {
+      const error = new Error(data.message || `Request failed with status ${response.status}`);
+      error.status = response.status;
+      error.errors = data.errors || [];
       throw error;
     }
+
+    return data;
   }
 
   get(endpoint, options = {}) {
@@ -93,15 +75,10 @@ class ApiClient {
   async upload(endpoint, formData) {
     const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
     const url = `${this.baseUrl}${cleanEndpoint}`;
-    const token = this.getToken();
-
-    const headers = {
-      ...(token ? { Authorization: `Bearer ${token}` } : {})
-    };
 
     const response = await fetch(url, {
       method: 'POST',
-      headers,
+      credentials: 'include',
       body: formData
     });
 

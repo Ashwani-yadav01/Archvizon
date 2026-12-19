@@ -16,7 +16,9 @@ import {
   Sparkles,
   Plus,
   HelpCircle,
-  GitCompare
+  GitCompare,
+  ImageOff,
+  X
 } from 'lucide-react';
 import StatusBadge from '../common/StatusBadge';
 import deliverableService from '../../services/deliverableService';
@@ -50,6 +52,8 @@ export default function DeliverablePanel({
   const [revisionModalDeliverable, setRevisionModalDeliverable] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
   const [approvingId, setApprovingId] = useState(null);
+  const [actionError, setActionError] = useState('');
+  const [failedThumbIds, setFailedThumbIds] = useState({});
 
   const previewDeliverable = useMemo(
     () => deliverables.find((d) => d._id === previewDeliverableId) || null,
@@ -72,10 +76,11 @@ export default function DeliverablePanel({
 
   const handleDownload = async (deliverable) => {
     try {
+      setActionError('');
       setDownloadingId(deliverable._id);
       await deliverableService.downloadDeliverableFile(deliverable._id, deliverable.title);
     } catch (err) {
-      alert(err?.message || 'Download failed');
+      setActionError(err?.message || 'Download failed');
     } finally {
       setDownloadingId(null);
     }
@@ -83,23 +88,25 @@ export default function DeliverablePanel({
 
   const handleQuickRelease = async (deliverableId) => {
     try {
+      setActionError('');
       await deliverableService.updateDeliverableStatus(deliverableId, {
         reviewStatus: 'READY_FOR_OWNER'
       });
       if (onDeliverablesChanged) onDeliverablesChanged();
     } catch (err) {
-      alert(err?.response?.data?.message || err.message || 'Failed to release deliverable');
+      setActionError(err?.response?.data?.message || err.message || 'Failed to release deliverable');
     }
   };
 
   const handleApprove = async (deliverableId, deliverableTitle) => {
     if (!window.confirm(`Are you sure you want to approve "${deliverableTitle}" as final output?`)) return;
     try {
+      setActionError('');
       setApprovingId(deliverableId);
       await revisionService.approveDeliverable(deliverableId);
       if (onDeliverablesChanged) onDeliverablesChanged();
     } catch (err) {
-      alert(err?.response?.data?.message || err.message || 'Approval failed');
+      setActionError(err?.response?.data?.message || err.message || 'Approval failed');
     } finally {
       setApprovingId(null);
     }
@@ -121,6 +128,22 @@ export default function DeliverablePanel({
 
   return (
     <div className="space-y-6">
+      {actionError && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-rose-950/70 border border-rose-800 text-rose-200 text-xs">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError('')}
+            aria-label="Dismiss error"
+            className="p-1 rounded hover:bg-rose-900/60 text-rose-300"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       {/* Action Header & Filters */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-800">
         <div className="flex items-center gap-2 flex-wrap">
@@ -245,16 +268,25 @@ export default function DeliverablePanel({
                   className="h-44 w-full bg-slate-950 flex items-center justify-center overflow-hidden cursor-pointer relative border-b border-slate-800/80"
                 >
                   {isImage ? (
-                    <img
-                      src={previewUrl}
-                      alt={deliv.title}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      onError={(e) => {
-                        e.target.style.display = 'none';
-                      }}
-                    />
+                    failedThumbIds[deliv._id] ? (
+                      <div className="text-center p-4">
+                        <div className="w-10 h-10 rounded-full bg-slate-900 border border-slate-700 flex items-center justify-center text-slate-400 mx-auto mb-2">
+                          <ImageOff className="w-5 h-5" />
+                        </div>
+                        <span className="text-xs font-medium text-slate-400">Preview Unavailable</span>
+                      </div>
+                    ) : (
+                      <img
+                        src={previewUrl}
+                        alt={deliv.title}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        onError={() => {
+                          setFailedThumbIds((prev) => ({ ...prev, [deliv._id]: true }));
+                        }}
+                      />
+                    )
                   ) : deliv.deliverableType === 'WALKTHROUGH_VIDEO' ? (
                     <div className="text-center p-4">
                       <div className="w-12 h-12 rounded-full bg-rose-950/80 border border-rose-800 flex items-center justify-center text-rose-400 mx-auto mb-2">

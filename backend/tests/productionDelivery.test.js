@@ -39,8 +39,11 @@ describe('Archvizon Phase 4 — Production and Delivery Tests', () => {
   const testFilePath = path.join(__dirname, 'test_render.jpg');
 
   beforeAll(() => {
-    // Create dummy render image
-    fs.writeFileSync(testFilePath, 'dummy image content for render test');
+    // Create dummy render image with valid JPEG magic header
+    fs.writeFileSync(
+      testFilePath,
+      Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('dummy image content for render test')])
+    );
 
     jest.spyOn(User, 'findById').mockImplementation((id) => {
       const idStr = id ? id.toString() : '';

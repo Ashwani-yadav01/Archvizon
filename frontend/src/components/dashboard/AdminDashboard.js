@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
-  Shield,
   Users,
   Server,
   CheckCircle2,
@@ -144,7 +143,7 @@ export default function AdminDashboard({ user }) {
             <StatusBadge status={user?.role} />
           </div>
           <p className="text-xs text-slate-400">
-            System administration, user account management, RBAC enforcement, and project triage oversight.
+            System administration, user account management, and project oversight.
           </p>
         </div>
 
@@ -162,7 +161,7 @@ export default function AdminDashboard({ user }) {
       </div>
 
       {/* Metrics Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="arch-card p-5">
           <div className="flex justify-between items-start">
             <div>
@@ -175,7 +174,6 @@ export default function AdminDashboard({ user }) {
               <Server className="w-5 h-5" />
             </div>
           </div>
-          <p className="text-[11px] text-slate-500 mt-3">Express API & MongoDB connectivity active</p>
         </div>
 
         <div className="arch-card p-5">
@@ -189,19 +187,6 @@ export default function AdminDashboard({ user }) {
             </div>
           </div>
           <p className="text-[11px] text-slate-500 mt-3">Firm Owners, Artists, PMs & Admins registered</p>
-        </div>
-
-        <div className="arch-card p-5">
-          <div className="flex justify-between items-start">
-            <div>
-              <p className="text-xs text-slate-400 uppercase tracking-wider font-mono">Security Model</p>
-              <p className="text-lg font-bold text-indigo-400 mt-1">RBAC Enforced</p>
-            </div>
-            <div className="p-2.5 rounded-lg bg-indigo-950/80 border border-indigo-800/80 text-indigo-400">
-              <Shield className="w-5 h-5" />
-            </div>
-          </div>
-          <p className="text-[11px] text-slate-500 mt-3">Server-side rate limiting & IDOR protection</p>
         </div>
       </div>
 
@@ -217,7 +202,7 @@ export default function AdminDashboard({ user }) {
           }`}
         >
           <Users className="w-4 h-4" />
-          <span>User Directory & RBAC ({users.length})</span>
+          <span>User Directory ({users.length})</span>
         </button>
 
         <button
@@ -327,10 +312,10 @@ export default function AdminDashboard({ user }) {
                           onChange={(e) => handleRoleChange(u, e.target.value)}
                           className="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded px-2 py-1 focus:ring-1 focus:ring-sky-500"
                         >
-                          <option value="FIRM_OWNER">FIRM_OWNER</option>
-                          <option value="VISUALIZATION_ARTIST">VISUALIZATION_ARTIST</option>
-                          <option value="PROJECT_MANAGER">PROJECT_MANAGER</option>
-                          <option value="ADMIN">ADMIN</option>
+                          <option value="FIRM_OWNER">Firm Owner</option>
+                          <option value="VISUALIZATION_ARTIST">Artist</option>
+                          <option value="PROJECT_MANAGER">PM</option>
+                          <option value="ADMIN">Admin</option>
                         </select>
                       </td>
                       <td className="py-3 pr-4 text-slate-300">{u.organization || '—'}</td>
@@ -401,13 +386,13 @@ export default function AdminDashboard({ user }) {
                 className="arch-input text-xs !py-1.5 w-36"
               >
                 <option value="">All Statuses</option>
-                <option value="DRAFT">DRAFT</option>
-                <option value="SUBMITTED">SUBMITTED</option>
-                <option value="UNDER_REVIEW">UNDER_REVIEW</option>
-                <option value="IN_PROGRESS">IN_PROGRESS</option>
-                <option value="OWNER_REVIEW">OWNER_REVIEW</option>
-                <option value="APPROVED">APPROVED</option>
-                <option value="COMPLETED">COMPLETED</option>
+                <option value="DRAFT">Draft</option>
+                <option value="SUBMITTED">Submitted</option>
+                <option value="UNDER_REVIEW">Under Review</option>
+                <option value="IN_PROGRESS">In Progress</option>
+                <option value="OWNER_REVIEW">Owner Review</option>
+                <option value="APPROVED">Approved</option>
+                <option value="COMPLETED">Completed</option>
               </select>
 
               <button

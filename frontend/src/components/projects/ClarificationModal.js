@@ -48,9 +48,6 @@ export default function ClarificationModal({ projectId, isOpen, onClose, onSucce
           </div>
           <div>
             <h3 className="text-base font-bold text-white">Request Firm Owner Clarification</h3>
-            <p className="text-xs text-slate-400">
-              Project will transition to <span className="font-mono text-amber-300">AWAITING_INFORMATION</span>.
-            </p>
           </div>
         </div>
 

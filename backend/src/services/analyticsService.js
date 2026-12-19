@@ -5,6 +5,7 @@ const ServiceRequest = require('../models/ServiceRequest');
 const Assignment = require('../models/Assignment');
 const User = require('../models/User');
 const { ROLES } = require('../constants/roles');
+const { getLatestDeliverablePerTrack } = require('../utils/revisionHelpers');
 
 class AnalyticsService {
   async _buildProjectScopeFilter(user) {
@@ -44,12 +45,13 @@ class AnalyticsService {
     // Deliverables & Revision stats in parallel
     const deliverableFilter = isStaff && !user.workspaceId ? {} : { projectId: { $in: projectIds } };
     const revisionFilter = isStaff && !user.workspaceId ? {} : { projectId: { $in: projectIds } };
-    const [deliverables, totalRevisions] = await Promise.all([
+    const [allDeliverables, totalRevisions] = await Promise.all([
       Deliverable.find(deliverableFilter).lean(),
       RevisionRequest.countDocuments(revisionFilter)
     ]);
-    const totalDeliverables = deliverables.length;
-    const approvedDeliverables = deliverables.filter((d) => d.reviewStatus === 'APPROVED').length;
+    const latestDeliverables = getLatestDeliverablePerTrack(allDeliverables);
+    const totalDeliverables = latestDeliverables.length;
+    const approvedDeliverables = latestDeliverables.filter((d) => d.reviewStatus === 'APPROVED').length;
 
     const approvalRate = totalDeliverables > 0
       ? Math.round((approvedDeliverables / totalDeliverables) * 100)
@@ -166,12 +168,18 @@ class AnalyticsService {
       .select('name email')
       .lean();
 
+    let workspaceScope = {};
+    if (user.workspaceId) {
+      const workspaceProjects = await Project.find({ workspaceId: user.workspaceId }).select('_id').lean();
+      workspaceScope = { projectId: { $in: workspaceProjects.map((p) => p._id) } };
+    }
+
     const velocityReport = await Promise.all(
       artists.map(async (artist) => {
         const [assignmentCount, deliverablesUploaded, revisionsResponded] = await Promise.all([
-          Assignment.countDocuments({ assignedTo: artist._id }),
-          Deliverable.countDocuments({ uploadedBy: artist._id }),
-          RevisionRequest.countDocuments({ 'response.respondedBy': artist._id })
+          Assignment.countDocuments({ assignedTo: artist._id, ...workspaceScope }),
+          Deliverable.countDocuments({ uploadedBy: artist._id, ...workspaceScope }),
+          RevisionRequest.countDocuments({ 'response.respondedBy': artist._id, ...workspaceScope })
         ]);
 
         return {

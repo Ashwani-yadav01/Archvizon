@@ -16,7 +16,7 @@ export default function StatusTransitionControl({ project, canManageStudio = tru
   const status = project?.status || 'DRAFT';
 
   const handleTransition = async (nextStatus, notes = '') => {
-    if (!window.confirm(`Transition project to '${nextStatus}'?`)) return;
+    if (!window.confirm(`Transition project to '${nextStatus.replace(/_/g, ' ')}'?`)) return;
 
     try {
       setLoading(true);
@@ -39,14 +39,11 @@ export default function StatusTransitionControl({ project, canManageStudio = tru
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-mono text-slate-400 uppercase tracking-wider">Production Lifecycle</span>
+            <span className="text-xs font-mono text-slate-400 uppercase tracking-wider">Project Status</span>
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-sky-400 font-mono font-medium border border-slate-700">
-              Current: {status}
+              Current: {status.replace(/_/g, ' ')}
             </span>
           </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Manage workflow progression, request missing information, or advance deliverable phases.
-          </p>
         </div>
 
         {/* Transition Actions */}

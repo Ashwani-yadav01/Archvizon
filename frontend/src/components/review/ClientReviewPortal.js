@@ -85,6 +85,17 @@ export default function ClientReviewPortal({ token, initialData = null, initialE
     }
   }, [initialData, initialError, fetchPortalData]);
 
+  useEffect(() => {
+    if (!token || typeof window === 'undefined' || typeof EventSource === 'undefined') return;
+    const es = new EventSource(reviewPortalService.getEventsUrl(token));
+    const onUpdate = () => fetchPortalData();
+    es.addEventListener('deliverable', onUpdate);
+    es.addEventListener('revision', onUpdate);
+    es.addEventListener('change_order', onUpdate);
+    es.addEventListener('comment', onUpdate);
+    return () => es.close();
+  }, [token, fetchPortalData]);
+
   const {
     workspace,
     project,
@@ -633,6 +644,7 @@ export default function ClientReviewPortal({ token, initialData = null, initialE
           commercialSummary={commercialSummary}
           canCreate={false}
           canRespond={true}
+          invoiceUrlOverride={reviewPortalService.getInvoiceUrl(token)}
           onRespondOverride={async (coId, { decision, responseNotes }) => {
             await reviewPortalService.respondToChangeOrder(token, coId, {
               decision,

@@ -16,9 +16,7 @@ import {
   Calendar,
   CheckCircle2,
   RefreshCw,
-  Plus,
   BarChart3,
-  Building2,
   FolderKanban
 } from 'lucide-react';
 import StatusBadge from '../common/StatusBadge';
@@ -27,9 +25,6 @@ import projectService from '../../services/projectService';
 const ClarificationModal = dynamic(() => import('../projects/ClarificationModal'), { ssr: false });
 const AnalyticsDashboard = dynamic(() => import('../analytics/AnalyticsDashboard'), {
   loading: () => <div className="arch-card p-12 text-center text-xs text-slate-400">Loading analytics...</div>
-});
-const OrganizationWorkspace = dynamic(() => import('../organization/OrganizationWorkspace'), {
-  loading: () => <div className="arch-card p-12 text-center text-xs text-slate-400">Loading workspace...</div>
 });
 
 export default function ManagerDashboard({ user }) {
@@ -167,14 +162,6 @@ export default function ManagerDashboard({ user }) {
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh Data
           </button>
-
-          <Link
-            href="/projects/new"
-            className="arch-button-primary text-xs flex items-center gap-1.5 py-2 px-3.5"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Project &amp; Agreement</span>
-          </Link>
         </div>
       </div>
 
@@ -203,26 +190,10 @@ export default function ManagerDashboard({ user }) {
           <BarChart3 className="w-4 h-4" />
           <span>Production Analytics</span>
         </button>
-
-        <button
-          onClick={() => setMainSection('ORGANIZATION')}
-          className={`pb-3 px-3 font-medium transition-colors border-b-2 flex items-center gap-2 whitespace-nowrap ${
-            mainSection === 'ORGANIZATION'
-              ? 'border-sky-500 text-sky-400 font-semibold'
-              : 'border-transparent text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <Building2 className="w-4 h-4" />
-          <span>Organization Workspaces</span>
-        </button>
       </div>
 
       {mainSection === 'ANALYTICS' && (
         <AnalyticsDashboard currentUser={user} />
-      )}
-
-      {mainSection === 'ORGANIZATION' && (
-        <OrganizationWorkspace currentUser={user} />
       )}
 
       {mainSection === 'QUEUE' && (

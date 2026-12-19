@@ -222,7 +222,7 @@ export default function PinnedRenderViewer({
             <div className="flex items-center justify-between">
               <h4 className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5 text-sky-400" />
-                {draftPin ? `New Pin @ (${draftPin.x}%, ${draftPin.y}%)` : 'Request Revision / Send Changes'}
+                {draftPin ? 'New Pin' : 'Request Revision / Send Changes'}
               </h4>
               {draftPin && (
                 <button

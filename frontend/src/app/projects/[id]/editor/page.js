@@ -30,9 +30,34 @@ const AssetLibraryDrawer = dynamic(() => import('../../../../components/editor/A
 
 export default function EditorPage() {
   const params = useParams();
+  const projectId = params.id;
+  const legacyEnabled = process.env.NEXT_PUBLIC_ENABLE_LEGACY_STUDIO === 'true';
+
+  if (!legacyEnabled) {
+    return (
+      <div className="max-w-xl mx-auto my-16 p-8 rounded-2xl border border-slate-800 bg-slate-900/80 text-center space-y-4">
+        <AlertTriangle className="w-10 h-10 text-amber-400 mx-auto" />
+        <h1 className="text-lg font-bold text-white">3D Scene Editor Unavailable</h1>
+        <p className="text-xs text-slate-400 leading-relaxed">
+          Use the Project Workspace to manage agreements, deliverables, pin reviews, and change orders.
+        </p>
+        <Link
+          href={projectId ? `/projects/${projectId}` : '/dashboard'}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium transition"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Back to Project Workspace
+        </Link>
+      </div>
+    );
+  }
+
+  return <LegacyEditorContent projectId={projectId} />;
+}
+
+function LegacyEditorContent({ projectId }) {
   const router = useRouter();
   const { user } = useAuth();
-  const projectId = params.id;
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

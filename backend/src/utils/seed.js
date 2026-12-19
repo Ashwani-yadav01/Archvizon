@@ -61,7 +61,7 @@ async function ensureUser(data, passwordHash) {
 
 async function seedDatabase() {
   try {
-    const mongoUri = config.mongoUri || config.mongodbUri || process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/archvizon';
+    const mongoUri = config.mongoUri || process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/archvizon';
     console.log('Connecting to MongoDB at:', mongoUri);
     await mongoose.connect(mongoUri);
     console.log('Connected to MongoDB successfully.');

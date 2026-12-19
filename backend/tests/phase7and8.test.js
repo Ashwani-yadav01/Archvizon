@@ -148,7 +148,10 @@ describe('Phase 7 & Phase 8 Tests — Analytics and Organizations', () => {
       const res = await organizationService.removeMember(ownerUser, mockOrgId, mockMemberId);
 
       expect(mockOrg.memberIds).not.toContain(mockMemberId);
-      expect(User.findByIdAndUpdate).toHaveBeenCalledWith(mockMemberId, { organizationId: null });
+      expect(User.findByIdAndUpdate).toHaveBeenCalledWith(
+        mockMemberId,
+        expect.objectContaining({ organizationId: null })
+      );
     });
 
     it('should provision a brand new team member with direct credentials and assigned role (Option 1)', async () => {

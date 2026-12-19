@@ -36,6 +36,44 @@ class ChangeOrderController {
       next(error);
     }
   }
+
+  async recordPayment(req, res, next) {
+    try {
+      const changeOrder = await changeOrderService.recordPayment(
+        req.user,
+        req.params.changeOrderId,
+        req.body
+      );
+      return sendSuccess(res, 200, 'Change Order payment status updated', { changeOrder });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async createCheckoutSession(req, res, next) {
+    try {
+      const session = await changeOrderService.createStripeCheckoutSession(
+        req.user,
+        req.params.changeOrderId,
+        req.body || {}
+      );
+      return sendSuccess(res, 200, 'Checkout session initialized', session);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async handleStripeWebhook(req, res, next) {
+    try {
+      const result = await changeOrderService.handleStripeWebhook(
+        req.rawBody,
+        req.headers['stripe-signature']
+      );
+      return sendSuccess(res, 200, 'Webhook processed', result);
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 module.exports = new ChangeOrderController();

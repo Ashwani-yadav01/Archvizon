@@ -2,6 +2,7 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const config = require('../config/env');
+const { validateUploadedFile } = require('../utils/fileValidation');
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
@@ -29,12 +30,30 @@ const fileFilter = (req, file, cb) => {
   }
 };
 
-const stagingUpload = multer({
+const multerStagingUpload = multer({
   storage,
   limits: {
     fileSize: config.maxUploadSizeMb * 1024 * 1024
   },
   fileFilter
 });
+
+const stagingUpload = {
+  single: (fieldName) => (req, res, next) => {
+    multerStagingUpload.single(fieldName)(req, res, async (err) => {
+      if (err) return next(err);
+      if (!req.file) return next();
+      try {
+        await validateUploadedFile(req.file);
+        return next();
+      } catch (validationErr) {
+        if (req.file?.path && fs.existsSync(req.file.path)) {
+          await fs.promises.unlink(req.file.path).catch(() => {});
+        }
+        return next(validationErr);
+      }
+    });
+  }
+};
 
 module.exports = stagingUpload;

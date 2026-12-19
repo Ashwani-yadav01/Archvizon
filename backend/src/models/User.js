@@ -32,8 +32,20 @@ const userSchema = new mongoose.Schema(
     },
     accountType: {
       type: String,
-      enum: ['FIRM'],
+      enum: ['FIRM', 'EXTERNAL_CLIENT'],
       default: 'FIRM'
+    },
+    isEmailVerified: {
+      type: Boolean,
+      default: true
+    },
+    emailVerificationToken: {
+      type: String,
+      default: null
+    },
+    emailVerificationExpires: {
+      type: Date,
+      default: null
     },
     organization: {
       type: String,
@@ -96,6 +108,8 @@ userSchema.methods.toJSON = function () {
   delete obj.passwordHash;
   delete obj.resetPasswordToken;
   delete obj.resetPasswordExpires;
+  delete obj.emailVerificationToken;
+  delete obj.emailVerificationExpires;
   delete obj.__v;
   return obj;
 };

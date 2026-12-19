@@ -6,7 +6,8 @@ import { ArrowRight } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 
 export default function HomeHeroActions() {
-  const { isAuthenticated } = useAuth();
+  const { user, isAuthenticated } = useAuth();
+  const canCreateProject = user?.role === 'FIRM_OWNER' || user?.role === 'ADMIN';
 
   return (
     <div className="mt-10 flex flex-col sm:flex-row gap-4 justify-center items-center min-h-[52px]">
@@ -19,12 +20,14 @@ export default function HomeHeroActions() {
             <span>Open Studio Dashboard</span>
             <ArrowRight className="w-4 h-4 ml-1" />
           </Link>
-          <Link
-            href="/projects/new"
-            className="arch-button-secondary text-base !py-3.5 !px-8 flex items-center gap-2"
-          >
-            <span>New Project &amp; Agreement</span>
-          </Link>
+          {canCreateProject && (
+            <Link
+              href="/projects/new"
+              className="arch-button-secondary text-base !py-3.5 !px-8 flex items-center gap-2"
+            >
+              <span>New Project &amp; Agreement</span>
+            </Link>
+          )}
         </>
       ) : (
         <>

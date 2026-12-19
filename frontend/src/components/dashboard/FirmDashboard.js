@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import StatusBadge from '../common/StatusBadge';
 import projectService from '../../services/projectService';
+import organizationService from '../../services/organizationService';
 import { getAssetUrl } from '../../utils/assetUrl';
 
 const OrganizationWorkspace = dynamic(() => import('../organization/OrganizationWorkspace'), {
@@ -41,6 +42,7 @@ export default function FirmDashboard({ user }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [propertyFilter, setPropertyFilter] = useState('ALL');
   const [activeMenuId, setActiveMenuId] = useState(null);
+  const [isFirstOrgOwner, setIsFirstOrgOwner] = useState(false);
 
   // Rename modal state
   const [renamingProject, setRenamingProject] = useState(null);
@@ -51,15 +53,23 @@ export default function FirmDashboard({ user }) {
     try {
       setLoading(true);
       setError('');
-      const data = await projectService.getProjects({ limit: 100 });
+      const [data, org] = await Promise.all([
+        projectService.getProjects({ limit: 100 }),
+        organizationService.getMyOrganization().catch(() => null)
+      ]);
       setProjects(data.projects || []);
+      const currentUserId = (user?._id || user?.id || '').toString();
+      const orgOwnerId = (org?.ownerId?._id || org?.ownerId?.id || org?.ownerId || '').toString();
+      setIsFirstOrgOwner(
+        Boolean(currentUserId && orgOwnerId && currentUserId === orgOwnerId && user?.role === 'FIRM_OWNER')
+      );
     } catch (err) {
       console.error('Error fetching firm projects:', err);
       setError(err.message || 'Failed to load projects');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user?._id, user?.id, user?.role]);
 
   useEffect(() => {
     fetchProjects();
@@ -92,7 +102,7 @@ export default function FirmDashboard({ user }) {
       setTimeout(() => setActionSuccess(''), 3500);
       await fetchProjects();
     } catch (err) {
-      setError(err.message || 'Failed to delete project. Projects past draft cannot be deleted.');
+      setError(err.message || 'Failed to delete project.');
       setTimeout(() => setError(''), 4000);
     }
   };
@@ -389,7 +399,7 @@ export default function FirmDashboard({ user }) {
                                 <Copy className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                                 <span>Duplicate</span>
                               </button>
-                              {project.status === 'DRAFT' && (
+                              {(project.status === 'DRAFT' || isFirstOrgOwner || user?.role === 'FIRM_OWNER') && (
                                 <button
                                   onClick={(e) => handleDelete(project._id, project.name, e)}
                                   className="w-full text-left px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center gap-2"

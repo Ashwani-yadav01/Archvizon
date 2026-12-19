@@ -31,7 +31,6 @@ import StatusBadge from '../../../components/common/StatusBadge';
 import ProjectAgreementCard, { formatMoney } from '../../../components/projects/ProjectAgreementCard';
 import ReviewLinkCard from '../../../components/projects/ReviewLinkCard';
 import projectService from '../../../services/projectService';
-import api from '../../../services/api';
 import { downloadFileFromUrl } from '../../../utils/assetUrl';
 import { useAuth } from '../../../contexts/AuthContext';
 
@@ -111,13 +110,27 @@ export default function ProjectDetailsPage() {
       router.push('/login');
       return;
     }
-    // Start fetching project details immediately if a stored token exists (parallel with /auth/me)
-    const hasToken = Boolean(api.getToken());
-    if (!hasFetchedRef.current && (isAuthenticated || hasToken)) {
+    if (!hasFetchedRef.current && isAuthenticated) {
       hasFetchedRef.current = true;
       fetchProjectDetails();
     }
   }, [projectId, authLoading, isAuthenticated, router, fetchProjectDetails]);
+
+  useEffect(() => {
+    if (!projectId || !isAuthenticated || typeof window === 'undefined' || typeof EventSource === 'undefined') {
+      return;
+    }
+    const baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1').replace(/\/$/, '');
+    const es = new EventSource(`${baseUrl}/events/stream?projectId=${encodeURIComponent(projectId)}`, {
+      withCredentials: true
+    });
+    const refresh = () => fetchProjectDetails();
+    es.addEventListener('comment', refresh);
+    es.addEventListener('revision', refresh);
+    es.addEventListener('deliverable', refresh);
+    es.addEventListener('change_order', refresh);
+    return () => es.close();
+  }, [projectId, isAuthenticated, fetchProjectDetails]);
 
   const handleCopyCode = () => {
     if (projectData?.project?.projectCode) {
@@ -132,7 +145,7 @@ export default function ProjectDetailsPage() {
       setActionLoading(true);
       setError('');
       await projectService.submitProject(projectId);
-      setSuccessMsg('Project brief successfully submitted for production triage!');
+      setSuccessMsg('Project brief successfully submitted!');
       await fetchProjectDetails();
     } catch (err) {
       console.error('Failed to submit brief:', err);
@@ -223,9 +236,8 @@ export default function ProjectDetailsPage() {
 
   const handleDownloadAsset = (assetId) => {
     const downloadUrl = projectService.getAssetDownloadUrl(assetId);
-    const token = typeof window !== 'undefined' ? localStorage.getItem('archvizon_token') : null;
 
-    downloadFileFromUrl(downloadUrl, { defaultFilename: 'asset', token }).catch((err) => {
+    downloadFileFromUrl(downloadUrl, { defaultFilename: 'asset' }).catch((err) => {
       console.error('Download error:', err);
       setError('Failed to download asset');
     });
@@ -328,7 +340,7 @@ export default function ProjectDetailsPage() {
             {project.status === 'SUBMITTED' && (
               <div className="text-xs font-mono text-sky-400 bg-sky-950/60 border border-sky-800/80 px-3 py-1.5 rounded-lg flex items-center gap-2">
                 <Clock className="w-4 h-4 animate-pulse" />
-                <span>Submitted &bull; Awaiting PM Triage</span>
+                <span>Submitted</span>
               </div>
             )}
           </div>

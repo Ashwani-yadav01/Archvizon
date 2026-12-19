@@ -17,6 +17,24 @@ class AssetController {
     }
   }
 
+  async presignAssetUpload(req, res, next) {
+    try {
+      const result = await assetService.presignAssetUpload(req.user, req.params.projectId, req.body || {});
+      return sendSuccess(res, 200, 'Asset upload URL generated', result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async confirmAssetUpload(req, res, next) {
+    try {
+      const asset = await assetService.confirmAssetUpload(req.user, req.params.projectId, req.body || {});
+      return sendSuccess(res, 201, 'Asset uploaded successfully', asset);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async getProjectAssets(req, res, next) {
     try {
       const assets = await assetService.getProjectAssets(req.user, req.params.projectId);
@@ -28,7 +46,16 @@ class AssetController {
 
   async downloadAsset(req, res, next) {
     try {
-      const { asset, filePath, stream } = await assetService.getAssetForDownload(req.user, req.params.id);
+      const { asset, filePath, stream, presignedUrl } = await assetService.getAssetForDownload(req.user, req.params.id);
+      if (presignedUrl) {
+        if (req.query.format === 'json') {
+          return sendSuccess(res, 200, 'Presigned download URL generated', {
+            url: presignedUrl,
+            originalName: asset.originalName
+          });
+        }
+        return res.redirect(302, presignedUrl);
+      }
       if (stream) {
         return streamFileResponse({
           res,

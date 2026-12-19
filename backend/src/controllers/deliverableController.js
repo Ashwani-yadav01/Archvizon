@@ -25,6 +25,42 @@ class DeliverableController {
     }
   }
 
+  async presignDeliverableUpload(req, res, next) {
+    try {
+      const result = await deliverableService.presignDeliverableUpload(req.user, req.params.projectId, req.body || {});
+      return sendSuccess(res, 200, 'Deliverable upload URL generated', result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async confirmDeliverableUpload(req, res, next) {
+    try {
+      const deliverable = await deliverableService.confirmDeliverableUpload(req.user, req.params.projectId, req.body || {});
+      return sendSuccess(res, 201, 'Deliverable uploaded successfully', { deliverable });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async presignVersionUpload(req, res, next) {
+    try {
+      const result = await deliverableService.presignVersionUpload(req.user, req.params.id, req.body || {});
+      return sendSuccess(res, 200, 'Deliverable version upload URL generated', result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async confirmVersionUpload(req, res, next) {
+    try {
+      const deliverable = await deliverableService.confirmVersionUpload(req.user, req.params.id, req.body || {});
+      return sendSuccess(res, 201, 'New deliverable version uploaded successfully', { deliverable });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async uploadDeliverable(req, res, next) {
     try {
       const deliverable = await deliverableService.uploadDeliverable(
@@ -74,6 +110,16 @@ class DeliverableController {
         false
       );
 
+      if (fileDetails.presignedUrl) {
+        if (req.query.format === 'json') {
+          return sendSuccess(res, 200, 'Presigned download URL generated', {
+            url: fileDetails.presignedUrl,
+            originalName: fileDetails.originalName
+          });
+        }
+        return res.redirect(302, fileDetails.presignedUrl);
+      }
+
       return streamFileResponse({
         res,
         next,
@@ -97,6 +143,16 @@ class DeliverableController {
         true,
         { variant: req.query.variant }
       );
+
+      if (fileDetails.presignedUrl) {
+        if (req.query.format === 'json') {
+          return sendSuccess(res, 200, 'Presigned preview URL generated', {
+            url: fileDetails.presignedUrl,
+            originalName: fileDetails.originalName
+          });
+        }
+        return res.redirect(302, fileDetails.presignedUrl);
+      }
 
       return streamFileResponse({
         res,

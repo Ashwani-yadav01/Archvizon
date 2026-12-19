@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../contexts/AuthContext';
+import authService from '../../services/authService';
 import {
   Layers,
   ArrowRight,
@@ -11,8 +12,7 @@ import {
   Loader2,
   Eye,
   EyeOff,
-  Building2,
-  ShieldCheck
+  Building2
 } from 'lucide-react';
 
 export default function RegisterPage() {
@@ -32,8 +32,17 @@ export default function RegisterPage() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [clientInviteToken, setClientInviteToken] = useState('');
   const { registerFirm, isAuthenticated, isLoading } = useAuth();
   const router = useRouter();
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      const token = sp.get('clientInvite');
+      if (token) setClientInviteToken(token);
+    }
+  }, []);
 
   useEffect(() => {
     if (!isLoading && isAuthenticated) {
@@ -59,6 +68,23 @@ export default function RegisterPage() {
       return;
     }
 
+    if (clientInviteToken) {
+      setIsSubmitting(true);
+      try {
+        const res = await authService.acceptClientInvite({
+          token: clientInviteToken,
+          name: firmForm.name.trim(),
+          password: firmForm.password
+        });
+        window.location.href = res?.projectId ? `/projects/${res.projectId}` : '/dashboard';
+      } catch (err) {
+        setError(err?.message || 'Unable to accept client invitation.');
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
     if (!firmForm.firmName.trim()) {
       setError('Visualization studio name is required');
       return;
@@ -67,7 +93,7 @@ export default function RegisterPage() {
     setIsSubmitting(true);
     try {
       await registerFirm({
-        accountRole: 'PROJECT_MANAGER',
+        accountRole: 'FIRM_OWNER',
         firmName: firmForm.firmName.trim(),
         organizationType: firmForm.organizationType,
         city: firmForm.city.trim(),
@@ -94,18 +120,12 @@ export default function RegisterPage() {
             <Layers className="w-6 h-6" />
           </div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Create Your Studio Workspace
+            {clientInviteToken ? 'Accept Client Project Invite' : 'Create Your Studio Workspace'}
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5">
-            Stop uncontrolled revisions and unpaid extra work — manage agreements, client review links, pinned feedback, and change orders in one isolated visualization studio workspace.
-          </p>
-        </div>
-
-        {/* Explainer Banner */}
-        <div className="p-3 bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/70 rounded-xl text-sky-900 dark:text-sky-200 text-xs flex items-start gap-2.5">
-          <ShieldCheck className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
-          <p className="leading-relaxed text-[11px]">
-            <strong>Studio-Only Registration:</strong> Your projects, agreements, renders, and client review links are strictly isolated to your studio. Clients don&apos;t need to sign up — simply share their private <code className="font-mono">/review/[token]</code> link.
+            {clientInviteToken
+              ? 'Set your name and password to access your invited architectural visualization project.'
+              : 'Stop uncontrolled revisions and unpaid extra work — manage agreements, client review links, pinned feedback, and change orders in one visualization studio workspace.'}
           </p>
         </div>
 
@@ -117,6 +137,7 @@ export default function RegisterPage() {
         )}
 
         <form className="space-y-4" onSubmit={handleFirmSubmit}>
+          {!clientInviteToken && (
           <div className="space-y-3 pb-3 border-b border-slate-200 dark:border-slate-800">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-mono flex items-center gap-1.5">
               <Building2 className="w-3.5 h-3.5" />
@@ -191,10 +212,11 @@ export default function RegisterPage() {
               </div>
             </div>
           </div>
+          )}
 
           <div className="space-y-3 pt-1">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-mono">
-              2. Studio Lead Account
+              {clientInviteToken ? 'Client Account Details' : '2. Studio Lead Account'}
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -230,6 +252,7 @@ export default function RegisterPage() {
               </div>
             </div>
 
+            {!clientInviteToken && (
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5" htmlFor="ownerEmail">
                 Work Email *
@@ -245,6 +268,7 @@ export default function RegisterPage() {
                 className="arch-input"
               />
             </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -313,7 +337,7 @@ export default function RegisterPage() {
               </span>
             ) : (
               <span className="flex items-center justify-center gap-2">
-                Create Visualization Studio Workspace
+                {clientInviteToken ? 'Accept Invite & Open Project' : 'Create Visualization Studio Workspace'}
                 <ArrowRight className="w-4 h-4" />
               </span>
             )}
@@ -321,7 +345,7 @@ export default function RegisterPage() {
         </form>
 
         <div className="pt-4 border-t border-slate-200 dark:border-slate-800/80 text-center text-xs text-slate-600 dark:text-slate-400">
-          Already registered or provisioned by your studio?{' '}
+          Already registered?{' '}
           <Link href="/login" className="text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 font-medium">
             Sign in
           </Link>

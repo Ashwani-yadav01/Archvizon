@@ -31,6 +31,11 @@ export const organizationService = {
     return res.data?.organization;
   },
 
+  async updateMember(orgId, userId, memberData) {
+    const res = await api.patch(`/organizations/${orgId}/members/${userId}`, memberData);
+    return res.data?.organization;
+  },
+
   async removeMember(orgId, userId) {
     const res = await api.delete(`/organizations/${orgId}/members/${userId}`);
     return res.data?.organization;

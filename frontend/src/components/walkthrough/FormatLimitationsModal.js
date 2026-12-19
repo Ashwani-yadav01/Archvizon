@@ -19,9 +19,6 @@ export default function FormatLimitationsModal({ isOpen, onClose }) {
           </div>
           <div>
             <h3 className="text-base font-bold text-white">Deliverable Format Compatibility Guide</h3>
-            <p className="text-xs text-slate-400">
-              Technical specifications for web-browser rendering and external production tools.
-            </p>
           </div>
         </div>
 
@@ -30,7 +27,7 @@ export default function FormatLimitationsModal({ isOpen, onClose }) {
           <div className="p-4 rounded-xl bg-slate-950/60 border border-emerald-900/60 space-y-3">
             <div className="flex items-center gap-2 text-emerald-400 font-semibold font-mono">
               <CheckCircle2 className="w-4 h-4" />
-              <span>Native Browser Playback & Interactive Viewing Supported</span>
+              <span>Supported Formats</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-slate-300">
               <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-1">
@@ -49,7 +46,7 @@ export default function FormatLimitationsModal({ isOpen, onClose }) {
                   360° Spherical Panoramas
                 </span>
                 <p className="text-[11px] text-slate-400">
-                  Equirectangular <strong className="text-slate-200">.jpg</strong>, <strong className="text-slate-200">.png</strong>, <strong className="text-slate-200">.webp</strong> rendered via WebGL sphere projection.
+                  <strong className="text-slate-200">.jpg</strong>, <strong className="text-slate-200">.png</strong>, <strong className="text-slate-200">.webp</strong>
                 </p>
               </div>
 
@@ -69,7 +66,7 @@ export default function FormatLimitationsModal({ isOpen, onClose }) {
                   Interactive 3D Assets
                 </span>
                 <p className="text-[11px] text-slate-400">
-                  <strong className="text-slate-200">.glb</strong>, <strong className="text-slate-200">.gltf</strong> (glTF 2.0 WebGL standard).
+                  <strong className="text-slate-200">.glb</strong>, <strong className="text-slate-200">.gltf</strong>
                 </p>
               </div>
             </div>
@@ -82,12 +79,11 @@ export default function FormatLimitationsModal({ isOpen, onClose }) {
               <span>Supported Hosted Virtual Tour Embeds</span>
             </div>
             <p className="text-slate-300 leading-relaxed text-[11px]">
-              Archvizon seamlessly embeds authenticated external virtual tours through sandboxed WebGL viewports:
+              Embed external virtual tours:
             </p>
             <div className="flex flex-wrap gap-2 pt-1 font-mono text-[11px]">
               <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-sky-300">Matterport 3D Showcase</span>
               <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-sky-300">Kuula 360 Virtual Tours</span>
-              <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-sky-300">CloudFront / S3 Secure Streams</span>
             </div>
           </div>
 
@@ -98,7 +94,7 @@ export default function FormatLimitationsModal({ isOpen, onClose }) {
               <span>Format Limitations & External Tool Requirements</span>
             </div>
             <p className="text-slate-300 leading-relaxed text-[11px]">
-              The following formats cannot be directly rendered in standard web browsers due to proprietary geometry engines, shader dependencies, or memory constraints. They are stored securely for download and viewing inside external software:
+              The following formats cannot be directly rendered in standard web browsers. They are stored securely for download and viewing inside external software:
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 font-mono text-[11px]">
               <div className="p-2 rounded bg-slate-900 border border-slate-800">

@@ -4,6 +4,26 @@ const { sendError } = require('../utils/response');
 const User = require('../models/User');
 const Workspace = require('../models/Workspace');
 
+const AUTH_COOKIE_NAME = 'archvizon_token';
+
+function parseCookies(cookieHeader) {
+  const cookies = {};
+  if (!cookieHeader || typeof cookieHeader !== 'string') return cookies;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      cookies[key] = decodeURIComponent(val);
+    } catch {
+      cookies[key] = val;
+    }
+  }
+  return cookies;
+}
+
 const authenticate = async (req, res, next) => {
   try {
     let token = null;
@@ -11,8 +31,13 @@ const authenticate = async (req, res, next) => {
 
     if (authHeader && authHeader.startsWith('Bearer ')) {
       token = authHeader.split(' ')[1];
-    } else if (req.query && req.query.token) {
-      token = req.query.token;
+    } else if (req.cookies && req.cookies[AUTH_COOKIE_NAME]) {
+      token = req.cookies[AUTH_COOKIE_NAME];
+    } else if (req.headers && req.headers.cookie) {
+      const parsed = parseCookies(req.headers.cookie);
+      if (parsed[AUTH_COOKIE_NAME]) {
+        token = parsed[AUTH_COOKIE_NAME];
+      }
     }
 
     if (!token) {

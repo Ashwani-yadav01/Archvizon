@@ -14,6 +14,16 @@ export const changeOrderService = {
   async respondToChangeOrder(changeOrderId, data) {
     const res = await api.post(`/change-orders/${changeOrderId}/respond`, data);
     return res.data;
+  },
+
+  async recordPayment(changeOrderId, data) {
+    const res = await api.patch(`/change-orders/${changeOrderId}/payment`, data);
+    return res.data;
+  },
+
+  async createCheckoutSession(changeOrderId, data = {}) {
+    const res = await api.post(`/change-orders/${changeOrderId}/checkout`, data);
+    return res.data;
   }
 };
 

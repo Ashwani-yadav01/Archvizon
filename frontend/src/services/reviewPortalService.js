@@ -42,6 +42,14 @@ export const reviewPortalService = {
     return `${API_BASE_URL}/review/${encodeURIComponent(token)}/revisions/${revisionId}/attachment`;
   },
 
+  getInvoiceUrl(token) {
+    return `${API_BASE_URL}/review/${encodeURIComponent(token)}/invoice`;
+  },
+
+  getEventsUrl(token) {
+    return `${API_BASE_URL}/review/${encodeURIComponent(token)}/events`;
+  },
+
   async downloadDeliverableFile(token, deliverableId, defaultFilename = 'deliverable') {
     const url = this.getDownloadUrl(token, deliverableId);
     await downloadFileFromUrl(url, { defaultFilename });

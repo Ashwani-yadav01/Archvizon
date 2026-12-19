@@ -27,7 +27,7 @@ export default function ClarificationBanner({ project, isFirmOwner, onClarificat
       await projectService.respondToClarification(project._id, {
         responseMessage: responseMsg.trim()
       });
-      setSuccess('Clarification submitted successfully! Project status restored to SUBMITTED.');
+      setSuccess('Clarification submitted successfully!');
       setTimeout(() => {
         if (onClarificationResponded) onClarificationResponded();
       }, 1200);

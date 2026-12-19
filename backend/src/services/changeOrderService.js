@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const mongoose = require('mongoose');
 const ChangeOrder = require('../models/ChangeOrder');
 const RevisionRequest = require('../models/RevisionRequest');
@@ -7,6 +8,7 @@ const ActivityLog = require('../models/ActivityLog');
 const { ROLES } = require('../constants/roles');
 const notificationService = require('./notificationService');
 const emailService = require('./emailService');
+const realtimeService = require('./realtimeService');
 const User = require('../models/User');
 const config = require('../config/env');
 const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
@@ -268,10 +270,16 @@ class ChangeOrderService {
 
     let previousDeadline = null;
     let newDeadline = null;
+    let deadlineInitializedFromApproval = false;
     const impactDays = Number(changeOrder.deadlineImpactDays || 0);
-    if (normalizedDecision === 'APPROVED' && impactDays > 0 && project.deadline && typeof project.save === 'function') {
-      previousDeadline = new Date(project.deadline);
-      newDeadline = new Date(previousDeadline.getTime() + impactDays * 86400000);
+    if (normalizedDecision === 'APPROVED' && impactDays > 0 && typeof project.save === 'function') {
+      if (project.deadline) {
+        previousDeadline = new Date(project.deadline);
+        newDeadline = new Date(previousDeadline.getTime() + impactDays * 86400000);
+      } else {
+        deadlineInitializedFromApproval = true;
+        newDeadline = new Date(Date.now() + impactDays * 86400000);
+      }
       project.deadline = newDeadline;
       await project.save();
     }
@@ -331,7 +339,7 @@ class ChangeOrderService {
         revisedProjectPrice: changeOrder.revisedProjectPrice,
         decision: normalizedDecision,
         responseNotes: changeOrder.responseNotes,
-        ...(newDeadline ? { previousDeadline, newDeadline, deadlineImpactDays: impactDays } : {})
+        ...(newDeadline ? { previousDeadline, newDeadline, deadlineImpactDays: impactDays, deadlineInitializedFromApproval } : {})
       }
     });
 
@@ -340,6 +348,199 @@ class ChangeOrderService {
       { path: 'respondedBy', select: 'name email role' },
       { path: 'revisionRequestIds', select: 'description pinNumber assessment additionalCost' }
     ]);
+  }
+
+  async recordPayment(user, changeOrderId, { paymentStatus = 'PAID', paymentMethod = 'BANK_TRANSFER', paymentReference = '' } = {}) {
+    if (![ROLES.ADMIN, ROLES.PROJECT_MANAGER].includes(user.role)) {
+      const error = new Error('Access denied: Only Project Managers or Admins can update payment status');
+      error.statusCode = 403;
+      throw error;
+    }
+    if (!mongoose.Types.ObjectId.isValid(changeOrderId)) {
+      const error = new Error('Invalid change order ID format');
+      error.statusCode = 400;
+      throw error;
+    }
+    const validStatuses = ['UNPAID', 'PENDING', 'PAID', 'WAIVED'];
+    const normalizedStatus = String(paymentStatus).trim().toUpperCase();
+    if (!validStatuses.includes(normalizedStatus)) {
+      const error = new Error(`Invalid paymentStatus. Must be one of: ${validStatuses.join(', ')}`);
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const changeOrder = await ChangeOrder.findById(changeOrderId).populate('projectId');
+    if (!changeOrder) {
+      const error = new Error('Change Order not found');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const project = changeOrder.projectId;
+    assertWorkspaceAccess(user, project, 'project');
+
+    changeOrder.paymentStatus = normalizedStatus;
+    changeOrder.paymentMethod = String(paymentMethod || '').trim();
+    changeOrder.paymentReference = String(paymentReference || '').trim();
+    changeOrder.paidAt = normalizedStatus === 'PAID' ? new Date() : null;
+    if (!changeOrder.invoiceNumber && normalizedStatus === 'PAID') {
+      changeOrder.invoiceNumber = `INV-${project.projectCode || 'AV'}-${String(changeOrder._id).slice(-5).toUpperCase()}`;
+    }
+    await changeOrder.save();
+
+    realtimeService.emitToProject(project._id, 'change_order', {
+      changeOrderId: changeOrder._id,
+      paymentStatus: changeOrder.paymentStatus
+    });
+
+    await ActivityLog.create({
+      actorId: user._id || user.id,
+      actorName: user.name || '',
+      projectId: project._id,
+      workspaceId: project.workspaceId || user.workspaceId || null,
+      action: 'CHANGE_ORDER_PAYMENT_UPDATED',
+      entityType: 'CHANGE_ORDER',
+      entityId: changeOrder._id,
+      metadata: {
+        paymentStatus: changeOrder.paymentStatus,
+        paymentMethod: changeOrder.paymentMethod,
+        paymentReference: changeOrder.paymentReference
+      }
+    });
+
+    return changeOrder;
+  }
+
+  async createStripeCheckoutSession(user, changeOrderId, { successUrl = '', cancelUrl = '' } = {}) {
+    if (!config.stripe?.secretKey) {
+      const error = new Error('Online Stripe checkout is not configured on this server (STRIPE_SECRET_KEY missing). Use manual invoice payment tracking instead.');
+      error.statusCode = 501;
+      throw error;
+    }
+    if (!mongoose.Types.ObjectId.isValid(changeOrderId)) {
+      const error = new Error('Invalid change order ID format');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const changeOrder = await ChangeOrder.findById(changeOrderId).populate('projectId');
+    if (!changeOrder) {
+      const error = new Error('Change Order not found');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const project = changeOrder.projectId;
+    assertWorkspaceAccess(user, project, 'project');
+
+    if (changeOrder.status !== 'APPROVED') {
+      const error = new Error('Change Order must be approved before initiating payment');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const primaryOrigin = (config.clientUrl || 'http://localhost:3000').split(',')[0].trim().replace(/\/$/, '');
+    const resolvedSuccess = successUrl || `${primaryOrigin}/projects/${project._id}?payment=success`;
+    const resolvedCancel = cancelUrl || `${primaryOrigin}/projects/${project._id}?payment=cancelled`;
+    const amountMinor = Math.round(Number(changeOrder.additionalAmount || 0) * 100);
+
+    const params = new URLSearchParams();
+    params.set('mode', 'payment');
+    params.set('success_url', resolvedSuccess);
+    params.set('cancel_url', resolvedCancel);
+    params.set('line_items[0][price_data][currency]', String(changeOrder.currency || 'INR').toLowerCase());
+    params.set('line_items[0][price_data][product_data][name]', `${project.projectCode} — ${changeOrder.title}`);
+    params.set('line_items[0][price_data][unit_amount]', String(amountMinor));
+    params.set('line_items[0][quantity]', '1');
+    params.set('metadata[changeOrderId]', changeOrder._id.toString());
+    params.set('metadata[projectId]', project._id.toString());
+
+    const stripeRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.stripe.secretKey}`,
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      body: params.toString()
+    });
+    const session = await stripeRes.json();
+    if (!stripeRes.ok) {
+      const error = new Error(session?.error?.message || 'Stripe checkout initialization failed');
+      error.statusCode = 502;
+      throw error;
+    }
+
+    changeOrder.paymentStatus = 'PENDING';
+    changeOrder.stripeSessionId = session.id;
+    await changeOrder.save();
+
+    return {
+      sessionId: session.id,
+      checkoutUrl: session.url
+    };
+  }
+
+  async handleStripeWebhook(rawBody, signatureHeader) {
+    if (!config.stripe?.webhookSecret) {
+      const error = new Error('Stripe webhook secret is not configured');
+      error.statusCode = 501;
+      throw error;
+    }
+    if (!rawBody || !signatureHeader) {
+      const error = new Error('Missing webhook payload or Stripe-Signature header');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const parts = Object.fromEntries(
+      String(signatureHeader)
+        .split(',')
+        .map((pair) => pair.split('='))
+        .filter((p) => p.length === 2)
+    );
+    const timestamp = parts.t;
+    const expectedSig = parts.v1;
+    if (!timestamp || !expectedSig) {
+      const error = new Error('Invalid Stripe-Signature header format');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const payloadString = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : String(rawBody);
+    const computed = crypto
+      .createHmac('sha256', config.stripe.webhookSecret)
+      .update(`${timestamp}.${payloadString}`)
+      .digest('hex');
+
+    const computedBuf = Buffer.from(computed, 'utf8');
+    const expectedBuf = Buffer.from(expectedSig, 'utf8');
+    if (computedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(computedBuf, expectedBuf)) {
+      const error = new Error('Invalid Stripe webhook signature');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const event = JSON.parse(payloadString);
+    if (event.type === 'checkout.session.completed') {
+      const session = event.data?.object || {};
+      const coId = session.metadata?.changeOrderId;
+      if (coId && mongoose.Types.ObjectId.isValid(coId)) {
+        const co = await ChangeOrder.findById(coId);
+        if (co) {
+          co.paymentStatus = 'PAID';
+          co.paymentMethod = 'STRIPE';
+          co.paymentReference = session.payment_intent || session.id || '';
+          co.paidAt = new Date();
+          await co.save();
+          realtimeService.emitToProject(co.projectId, 'change_order', {
+            changeOrderId: co._id,
+            paymentStatus: 'PAID'
+          });
+        }
+      }
+    }
+
+    return { received: true, type: event.type };
   }
 }
 

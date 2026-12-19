@@ -261,7 +261,7 @@ describe('Day 1 — Workspace Isolation & Project Agreement Tests', () => {
     it('POST /api/v1/projects should reject negative agreement budget or invalid currency', async () => {
       const res = await request(app)
         .post('/api/v1/projects')
-        .set('Authorization', `Bearer ${studioAPMToken}`)
+        .set('Authorization', `Bearer ${studioAOwnerToken}`)
         .send({
           name: 'Luxury Apartment, Gorakhpur',
           agreement: {
@@ -278,14 +278,24 @@ describe('Day 1 — Workspace Isolation & Project Agreement Tests', () => {
       expect(res.body.errors.some((e) => e.field === 'agreement.includedRevisionRounds')).toBe(true);
     });
 
-    it('POST /api/v1/projects should allow PROJECT_MANAGER to create project with agreement in their workspace', async () => {
+    it('POST /api/v1/projects should reject PROJECT_MANAGER (403) and allow FIRM_OWNER (201) to create project with agreement', async () => {
+      const pmAttempt = await request(app)
+        .post('/api/v1/projects')
+        .set('Authorization', `Bearer ${studioAPMToken}`)
+        .send({
+          name: 'Luxury Apartment, Gorakhpur',
+          propertyType: 'RESIDENTIAL'
+        });
+
+      expect(pmAttempt.status).toBe(403);
+
       jest.spyOn(Project.prototype, 'save').mockResolvedValue(true);
       jest.spyOn(require('../src/models/ServiceRequest').prototype, 'save').mockResolvedValue(true);
       jest.spyOn(ActivityLog, 'create').mockResolvedValue(true);
 
       const res = await request(app)
         .post('/api/v1/projects')
-        .set('Authorization', `Bearer ${studioAPMToken}`)
+        .set('Authorization', `Bearer ${studioAOwnerToken}`)
         .send({
           name: 'Luxury Apartment, Gorakhpur',
           propertyType: 'RESIDENTIAL',

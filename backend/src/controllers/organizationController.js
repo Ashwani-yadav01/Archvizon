@@ -75,6 +75,20 @@ class OrganizationController {
     }
   }
 
+  async updateMember(req, res, next) {
+    try {
+      const organization = await organizationService.updateMember(
+        req.user,
+        req.params.id,
+        req.params.userId,
+        req.body
+      );
+      return sendSuccess(res, 200, 'Team member updated successfully', { organization });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async removeMember(req, res, next) {
     try {
       const organization = await organizationService.removeMember(

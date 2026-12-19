@@ -3,17 +3,11 @@ import api from './api';
 export const authService = {
   async registerFirm(firmData) {
     const response = await api.post('/auth/register-firm', firmData);
-    if (response.data && response.data.token) {
-      api.setToken(response.data.token);
-    }
     return response.data;
   },
 
   async login(credentials) {
     const response = await api.post('/auth/login', credentials);
-    if (response.data && response.data.token) {
-      api.setToken(response.data.token);
-    }
     return response.data;
   },
 
@@ -37,8 +31,27 @@ export const authService = {
     return response.data?.user;
   },
 
-  logout() {
-    api.setToken(null);
+  async verifyEmail(token) {
+    const response = await api.post('/auth/verify-email', { token });
+    return response.data;
+  },
+
+  async resendVerification() {
+    const response = await api.post('/auth/resend-verification', {});
+    return response.data;
+  },
+
+  async acceptClientInvite({ token, name, password }) {
+    const response = await api.post('/auth/accept-client-invite', { token, name, password });
+    return response.data;
+  },
+
+  async logout() {
+    try {
+      await api.post('/auth/logout', {});
+    } catch {
+      // Ignore network errors during logout
+    }
   }
 };
 

@@ -2,8 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
-const path = require('path');
-const zlib = require('zlib');
+const compression = require('compression');
 const config = require('./config/env');
 const routes = require('./routes');
 const errorHandler = require('./middleware/errorHandler');
@@ -44,44 +43,33 @@ if (config.env !== 'test') {
   app.use(morgan('dev'));
 }
 
-// Request parsers
-app.use(express.json({ limit: '10mb' }));
+// Request parsers (capture rawBody for Stripe webhook signature verification)
+app.use(
+  express.json({
+    limit: '10mb',
+    verify: (req, res, buf) => {
+      req.rawBody = buf;
+    }
+  })
+);
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Lightweight built-in gzip compression for JSON API payloads >= 1 KB
+// Standard HTTP compression (skip SSE streams)
 if (config.env !== 'test') {
-  app.use((req, res, next) => {
-    const acceptEncoding = req.headers['accept-encoding'] || '';
-    if (!acceptEncoding.includes('gzip')) {
-      return next();
-    }
-    const origJson = res.json.bind(res);
-    res.json = (body) => {
-      if (res.headersSent) return origJson(body);
-      const serialized = JSON.stringify(body);
-      if (!serialized || serialized.length < 1024) {
-        return origJson(body);
-      }
-      zlib.gzip(Buffer.from(serialized, 'utf8'), (err, compressed) => {
-        if (err || res.headersSent) {
-          return origJson(body);
+  app.use(
+    compression({
+      threshold: 1024,
+      filter: (req, res) => {
+        if (req.headers.accept && req.headers.accept.includes('text/event-stream')) {
+          return false;
         }
-        res.setHeader('Content-Encoding', 'gzip');
-        res.setHeader('Vary', 'Accept-Encoding');
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.setHeader('Content-Length', compressed.length);
-        return res.send(compressed);
-      });
-    };
-    return next();
-  });
+        return compression.filter(req, res);
+      }
+    })
+  );
 }
 
-// Static file serving only for non-private staging & render previews (keep /uploads/projects private behind authenticated routes)
-app.use('/uploads/renders', express.static(path.join(config.uploadDir, 'renders')));
-app.use('/uploads/staging', express.static(path.join(config.uploadDir, 'staging')));
-
-// Versioned API routes
+// Versioned API routes (all file assets served through authenticated/token-validated endpoints)
 app.use('/api/v1', routes);
 
 // 404 handler for unrecognized endpoints

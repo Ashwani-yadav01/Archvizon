@@ -64,6 +64,36 @@ const changeOrderSchema = new mongoose.Schema(
       default: 'AWAITING_APPROVAL',
       index: true
     },
+    paymentStatus: {
+      type: String,
+      enum: ['UNPAID', 'PENDING', 'PAID', 'WAIVED'],
+      default: 'UNPAID',
+      index: true
+    },
+    paidAt: {
+      type: Date,
+      default: null
+    },
+    paymentMethod: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    paymentReference: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    invoiceNumber: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    stripeSessionId: {
+      type: String,
+      trim: true,
+      default: ''
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

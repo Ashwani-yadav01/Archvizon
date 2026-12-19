@@ -27,6 +27,26 @@ export default function NotificationBell() {
 
   useEffect(() => {
     fetchNotifications();
+
+    let eventSource = null;
+    if (typeof window !== 'undefined' && typeof EventSource !== 'undefined') {
+      const baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1').replace(/\/$/, '');
+      eventSource = new EventSource(`${baseUrl}/events/stream`, { withCredentials: true });
+      eventSource.addEventListener('notification', (evt) => {
+        try {
+          const parsed = JSON.parse(evt.data);
+          if (parsed?.data) {
+            setNotifications((prev) => [parsed.data, ...prev].slice(0, 15));
+            setUnreadCount((prev) => prev + 1);
+          } else {
+            fetchNotifications();
+          }
+        } catch {
+          fetchNotifications();
+        }
+      });
+    }
+
     const interval = setInterval(() => {
       if (typeof document === 'undefined' || !document.hidden) {
         fetchNotifications();
@@ -39,6 +59,7 @@ export default function NotificationBell() {
     };
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
+      if (eventSource) eventSource.close();
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
     };

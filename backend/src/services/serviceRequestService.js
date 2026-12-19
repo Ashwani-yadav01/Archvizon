@@ -3,7 +3,7 @@ const ServiceRequest = require('../models/ServiceRequest');
 const Project = require('../models/Project');
 const ActivityLog = require('../models/ActivityLog');
 const { ROLES } = require('../constants/roles');
-const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
+const { assertWorkspaceAccess, isFirstFirmOwner } = require('../utils/workspaceAccess');
 
 class ServiceRequestService {
   async _verifyProjectAccess(user, projectId) {
@@ -22,10 +22,15 @@ class ServiceRequestService {
 
     assertWorkspaceAccess(user, project, 'project');
 
-    const isOwner = project.ownerId.toString() === (user._id || user.id).toString();
+    const userId = (user._id || user.id).toString();
+    const isOwner = project.ownerId.toString() === userId;
+    const isSameOrg = Boolean(
+      user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString()
+    );
+    const isFirstOwner = await isFirstFirmOwner(user, project);
     const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER;
 
-    if (!isOwner && !isStaff) {
+    if (!isOwner && !isSameOrg && !isFirstOwner && !isStaff) {
       const error = new Error('Access denied: You do not have permission to manage this project');
       error.statusCode = 403;
       throw error;

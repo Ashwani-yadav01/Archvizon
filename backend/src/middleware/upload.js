@@ -2,24 +2,13 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const config = require('../config/env');
-
-const ALLOWED_EXTENSIONS = [
-  // Images
-  '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tiff',
-  // Documents / CAD
-  '.pdf', '.dwg', '.dxf', '.rvt', '.ifc', '.skp', '.pln',
-  // 3D & Models
-  '.obj', '.fbx', '.blend', '.3ds', '.max', '.dae', '.gltf', '.glb',
-  // Archives
-  '.zip', '.rar', '.7z',
-  // Videos
-  '.mp4', '.mov', '.avi', '.mkv'
-];
+const { ALLOWED_EXTENSIONS, validateUploadedFile } = require('../utils/fileValidation');
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    const projectId = req.params.projectId || req.params.id || 'general';
-    const targetDir = path.join(config.uploadDir, 'projects', projectId.toString());
+    const rawId = req.resolvedProjectId || req.params.projectId || req.params.id || 'general';
+    const safeProjectId = String(rawId).replace(/[^a-zA-Z0-9_-]/g, '') || 'general';
+    const targetDir = path.join(config.uploadDir, 'projects', safeProjectId);
 
     if (!fs.existsSync(targetDir)) {
       fs.mkdirSync(targetDir, { recursive: true });
@@ -39,16 +28,36 @@ const fileFilter = (req, file, cb) => {
   if (ALLOWED_EXTENSIONS.includes(ext)) {
     cb(null, true);
   } else {
-    cb(new Error(`File format ${ext} is not supported. Supported extensions: images, CAD (DWG/DXF/PDF), 3D models, archives and videos.`));
+    const error = new Error(`File format ${ext} is not supported. Supported extensions: images, CAD (DWG/DXF/PDF), 3D models, archives and videos.`);
+    error.statusCode = 400;
+    cb(error);
   }
 };
 
-const upload = multer({
+const multerUpload = multer({
   storage,
   limits: {
     fileSize: config.maxUploadSizeMb * 1024 * 1024
   },
   fileFilter
 });
+
+const upload = {
+  single: (fieldName) => (req, res, next) => {
+    multerUpload.single(fieldName)(req, res, async (err) => {
+      if (err) return next(err);
+      if (!req.file) return next();
+      try {
+        await validateUploadedFile(req.file);
+        return next();
+      } catch (validationErr) {
+        if (req.file?.path && fs.existsSync(req.file.path)) {
+          await fs.promises.unlink(req.file.path).catch(() => {});
+        }
+        return next(validationErr);
+      }
+    });
+  }
+};
 
 module.exports = upload;

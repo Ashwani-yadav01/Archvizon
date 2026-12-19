@@ -1,5 +1,5 @@
 import api from './api';
-import { downloadFileFromUrl } from '../utils/assetUrl';
+import { downloadFileFromUrl, uploadWithPresignFallback } from '../utils/assetUrl';
 
 export const deliverableService = {
   async getProjectDeliverables(projectId, params = {}) {
@@ -19,12 +19,22 @@ export const deliverableService = {
   },
 
   async uploadDeliverable(projectId, formData) {
-    const res = await api.upload(`/projects/${projectId}/deliverables`, formData);
+    const res = await uploadWithPresignFallback({
+      presignEndpoint: `/projects/${projectId}/deliverables/presign`,
+      confirmEndpoint: `/projects/${projectId}/deliverables/confirm`,
+      fallbackUploadEndpoint: `/projects/${projectId}/deliverables`,
+      formData
+    });
     return res.data;
   },
 
   async uploadNewVersion(deliverableId, formData) {
-    const res = await api.upload(`/deliverables/${deliverableId}/versions`, formData);
+    const res = await uploadWithPresignFallback({
+      presignEndpoint: `/deliverables/${deliverableId}/versions/presign`,
+      confirmEndpoint: `/deliverables/${deliverableId}/versions/confirm`,
+      fallbackUploadEndpoint: `/deliverables/${deliverableId}/versions`,
+      formData
+    });
     return res.data;
   },
 
@@ -40,9 +50,7 @@ export const deliverableService = {
 
   getDeliverablePreviewUrl(deliverableId, variant = '') {
     const baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1').replace(/\/$/, '');
-    const token = typeof window !== 'undefined' ? localStorage.getItem('archvizon_token') : null;
     const params = new URLSearchParams();
-    if (token) params.set('token', token);
     if (variant) params.set('variant', variant);
     const qs = params.toString();
     return `${baseUrl}/deliverables/${deliverableId}/preview${qs ? `?${qs}` : ''}`;
@@ -50,8 +58,7 @@ export const deliverableService = {
 
   async downloadDeliverableFile(deliverableId, defaultFilename = 'deliverable') {
     const downloadUrl = this.getDeliverableDownloadUrl(deliverableId);
-    const token = typeof window !== 'undefined' ? localStorage.getItem('archvizon_token') : null;
-    await downloadFileFromUrl(downloadUrl, { defaultFilename, token });
+    await downloadFileFromUrl(downloadUrl, { defaultFilename });
   }
 };
 

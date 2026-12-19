@@ -6,5 +6,7 @@ const { authenticate } = require('../middleware/auth');
 router.use(authenticate);
 
 router.post('/:changeOrderId/respond', changeOrderController.respondToChangeOrder);
+router.patch('/:changeOrderId/payment', changeOrderController.recordPayment);
+router.post('/:changeOrderId/checkout', changeOrderController.createCheckoutSession);
 
 module.exports = router;

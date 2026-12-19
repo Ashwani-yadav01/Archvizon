@@ -9,14 +9,18 @@ const Deliverable = require('../models/Deliverable');
 const RevisionRequest = require('../models/RevisionRequest');
 const ChangeOrder = require('../models/ChangeOrder');
 const Comment = require('../models/Comment');
+const ClientInvite = require('../models/ClientInvite');
+const Workspace = require('../models/Workspace');
 const notificationService = require('./notificationService');
 const { PROJECT_STATUSES, isValidTransition } = require('../constants/projectStatuses');
 const { ROLES } = require('../constants/roles');
 const storageService = require('./storageService');
 const emailService = require('./emailService');
+const { generateProjectInvoicePdf } = require('./invoiceService');
 const config = require('../config/env');
 const { escapeRegex } = require('../utils/regex');
-const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
+const { assertWorkspaceAccess, isFirstFirmOwner } = require('../utils/workspaceAccess');
+const { assertWorkspacePlanQuota } = require('../utils/planQuota');
 const { computeCommercialSummary } = require('../utils/commercialSummary');
 
 class ProjectService {
@@ -106,10 +110,24 @@ class ProjectService {
    * Create a new project (default status: DRAFT)
    */
   async createProject(user, projectData) {
+    if (user.accountType === 'EXTERNAL_CLIENT') {
+      const error = new Error('Access denied: External client accounts cannot create new studio projects');
+      error.statusCode = 403;
+      throw error;
+    }
+
+    if (![ROLES.FIRM_OWNER, ROLES.ADMIN].includes(user.role)) {
+      const error = new Error('Access denied: Only Firm Owners can create new projects');
+      error.statusCode = 403;
+      throw error;
+    }
+
     const { name, description, propertyType, location, deadline, services, metadata, template, agreement } = projectData;
 
     const normalizedAgreement = this._normalizeAgreement(agreement);
     const workspaceId = user.workspaceId || null;
+
+    await assertWorkspacePlanQuota(workspaceId, 'projects');
 
     const project = new Project({
       name,
@@ -195,11 +213,16 @@ class ProjectService {
     }
 
     // Role-based scoping
-    if (user.role === ROLES.FIRM_OWNER) {
-      if (user.organizationId) {
-        conditions.push({ $or: [{ ownerId: user._id || user.id }, { organizationId: user.organizationId }] });
-      } else {
-        conditions.push({ ownerId: user._id || user.id });
+    if (user.accountType === 'EXTERNAL_CLIENT') {
+      conditions.push({ invitedClientIds: user._id || user.id });
+    } else if (user.role === ROLES.FIRM_OWNER) {
+      const isFirstOwner = await isFirstFirmOwner(user, null);
+      if (!(isFirstOwner && user.workspaceId)) {
+        if (user.organizationId) {
+          conditions.push({ $or: [{ ownerId: user._id || user.id }, { organizationId: user.organizationId }] });
+        } else {
+          conditions.push({ ownerId: user._id || user.id });
+        }
       }
     } else if (user.role === ROLES.VISUALIZATION_ARTIST) {
       const userAssignments = await Assignment.find({ assignedTo: user._id || user.id }).select('projectId');
@@ -314,9 +337,19 @@ class ProjectService {
     const ownerIdStr = (project.ownerId?._id || project.ownerId).toString();
     const projectOrgIdStr = (project.organizationId?._id || project.organizationId)?.toString();
     const isProjectOwner = ownerIdStr === (user._id || user.id).toString();
+    const isInvitedClient = (project.invitedClientIds || []).some(
+      (id) => id.toString() === (user._id || user.id).toString()
+    );
     const isSameOrg = user.organizationId && projectOrgIdStr && projectOrgIdStr === user.organizationId.toString();
+    const isFirstOwner = await isFirstFirmOwner(user, project);
 
-    if (user.role === ROLES.FIRM_OWNER && !isProjectOwner && !isSameOrg) {
+    if (user.accountType === 'EXTERNAL_CLIENT' && !isInvitedClient && !isProjectOwner) {
+      const error = new Error('Access denied: You were not invited to this project');
+      error.statusCode = 403;
+      throw error;
+    }
+
+    if (user.role === ROLES.FIRM_OWNER && !isProjectOwner && !isSameOrg && !isFirstOwner && !isInvitedClient) {
       const error = new Error('Access denied: You do not have permission to view this project');
       error.statusCode = 403;
       throw error;
@@ -476,9 +509,10 @@ class ProjectService {
     // Access control
     const isOwner = project.ownerId.toString() === (user._id || user.id).toString() ||
       (user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString());
+    const isFirstOwner = await isFirstFirmOwner(user, project);
     const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.PROJECT_MANAGER;
 
-    if (!isOwner && !isStaff) {
+    if (!isOwner && !isFirstOwner && !isStaff) {
       const error = new Error('Access denied: You do not have permission to edit this project');
       error.statusCode = 403;
       throw error;
@@ -498,10 +532,11 @@ class ProjectService {
       }
     }
 
-    // Restrict edits if project is already completed or cancelled (unless admin)
+    // Restrict edits if project is already completed or cancelled (unless admin or first firm owner)
     if (
       (project.status === PROJECT_STATUSES.COMPLETED || project.status === PROJECT_STATUSES.CANCELLED) &&
-      user.role !== ROLES.ADMIN
+      user.role !== ROLES.ADMIN &&
+      !isFirstOwner
     ) {
       const error = new Error(`Cannot modify a project in '${project.status}' status`);
       error.statusCode = 400;
@@ -510,9 +545,9 @@ class ProjectService {
 
     let agreementDiff = {};
     if (updateData.agreement !== undefined) {
-      if (project.agreement?.lockedAt && user.role !== ROLES.ADMIN) {
+      if (project.agreement?.lockedAt && user.role !== ROLES.ADMIN && !isFirstOwner) {
         const error = new Error(
-          'Project agreement is locked after sign-off. Only an Administrator can edit locked terms or issue a Change Order.'
+          'Project agreement is locked after sign-off. Only an Administrator or primary Firm Owner can edit locked terms or issue a Change Order.'
         );
         error.statusCode = 403;
         throw error;
@@ -682,8 +717,12 @@ class ProjectService {
     assertWorkspaceAccess(user, project, 'project');
 
     const isOwner = project.ownerId.toString() === (user._id || user.id).toString();
+    const isSameOrg = Boolean(
+      user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString()
+    );
+    const isFirstOwner = await isFirstFirmOwner(user, project);
     const isManager = user.role === ROLES.PROJECT_MANAGER;
-    if (!isOwner && !isManager && user.role !== ROLES.ADMIN) {
+    if (!isOwner && !isSameOrg && !isFirstOwner && !isManager && user.role !== ROLES.ADMIN) {
       const error = new Error('Access denied: Only the firm owner or studio manager can submit this project');
       error.statusCode = 403;
       throw error;
@@ -902,8 +941,13 @@ class ProjectService {
 
     assertWorkspaceAccess(user, project, 'project');
 
-    const isOwner = project.ownerId.toString() === (user._id || user.id).toString();
-    if (!isOwner && user.role !== ROLES.ADMIN) {
+    const userId = (user._id || user.id).toString();
+    const isOwner = project.ownerId.toString() === userId;
+    const isSameOrg = Boolean(
+      user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString()
+    );
+    const isFirstOwner = await isFirstFirmOwner(user, project);
+    if (!isOwner && !isSameOrg && !isFirstOwner && user.role !== ROLES.ADMIN) {
       const error = new Error('Access denied: Only the firm owner can respond to clarification requests');
       error.statusCode = 403;
       throw error;
@@ -947,7 +991,7 @@ class ProjectService {
   }
 
   /**
-   * Delete a project (allowed only in DRAFT status)
+   * Delete a project (allowed in DRAFT, or in any status for ADMIN and primary Firm Owner)
    */
   async deleteProject(user, projectId) {
     if (!mongoose.Types.ObjectId.isValid(projectId)) {
@@ -965,14 +1009,22 @@ class ProjectService {
 
     assertWorkspaceAccess(user, project, 'project');
 
-    const isOwner = project.ownerId.toString() === (user._id || user.id).toString();
-    if (!isOwner && user.role !== ROLES.ADMIN) {
+    const userId = (user._id || user.id).toString();
+    const isOwner = project.ownerId.toString() === userId;
+    const isSameOrg = Boolean(
+      user.role === ROLES.FIRM_OWNER &&
+      user.organizationId &&
+      project.organizationId &&
+      project.organizationId.toString() === user.organizationId.toString()
+    );
+    const isFirstOwner = await isFirstFirmOwner(user, project);
+    if (!isOwner && !isSameOrg && !isFirstOwner && user.role !== ROLES.ADMIN) {
       const error = new Error('Access denied: You do not have permission to delete this project');
       error.statusCode = 403;
       throw error;
     }
 
-    if (project.status !== PROJECT_STATUSES.DRAFT && user.role !== ROLES.ADMIN) {
+    if (project.status !== PROJECT_STATUSES.DRAFT && user.role !== ROLES.ADMIN && !isFirstOwner && !isOwner && !isSameOrg) {
       const error = new Error(`Cannot delete project in status '${project.status}'. Only DRAFT projects may be deleted.`);
       error.statusCode = 400;
       throw error;
@@ -985,6 +1037,17 @@ class ProjectService {
     }
     await Asset.deleteMany({ projectId: project._id });
     await ServiceRequest.deleteMany({ projectId: project._id });
+    if (mongoose.connection.readyState === 1) {
+      await Promise.all([
+        Assignment.deleteMany({ projectId: project._id }),
+        Deliverable.deleteMany({ projectId: project._id }),
+        RevisionRequest.deleteMany({ projectId: project._id }),
+        ChangeOrder.deleteMany({ projectId: project._id }),
+        Comment.deleteMany({ projectId: project._id }),
+        ClientInvite.deleteMany({ projectId: project._id }),
+        ActivityLog.deleteMany({ projectId: project._id })
+      ]);
+    }
     await Project.findByIdAndDelete(project._id);
 
     return true;
@@ -1009,9 +1072,21 @@ class ProjectService {
 
     assertWorkspaceAccess(user, original, 'project');
 
+    if (![ROLES.FIRM_OWNER, ROLES.ADMIN].includes(user.role)) {
+      const error = new Error('Access denied: Only Firm Owners can create or duplicate projects');
+      error.statusCode = 403;
+      throw error;
+    }
+
     const isOwner = original.ownerId.toString() === (user._id || user.id).toString();
-    const isStaff = [ROLES.PROJECT_MANAGER, ROLES.ADMIN].includes(user.role);
-    if (!isOwner && !isStaff) {
+    const isSameOrg = Boolean(
+      user.role === ROLES.FIRM_OWNER &&
+      user.organizationId &&
+      original.organizationId &&
+      original.organizationId.toString() === user.organizationId.toString()
+    );
+    const isFirstOwner = await isFirstFirmOwner(user, original);
+    if (!isOwner && !isSameOrg && !isFirstOwner && user.role !== ROLES.ADMIN) {
       const error = new Error('Access denied: You do not have permission to duplicate this project');
       error.statusCode = 403;
       throw error;
@@ -1121,8 +1196,12 @@ class ProjectService {
 
     const userId = (user._id || user.id).toString();
     const isOwner = project.ownerId.toString() === userId;
+    const isSameOrg = Boolean(
+      user.organizationId && project.organizationId && project.organizationId.toString() === user.organizationId.toString()
+    );
+    const isFirstOwner = await isFirstFirmOwner(user, project);
     const isStaff = [ROLES.PROJECT_MANAGER, ROLES.ADMIN].includes(user.role);
-    if (!isOwner && !isStaff) {
+    if (!isOwner && !isSameOrg && !isFirstOwner && !isStaff) {
       const error = new Error(deniedMessage || 'Access denied: Insufficient permissions for client review links');
       error.statusCode = 403;
       throw error;
@@ -1251,6 +1330,99 @@ class ProjectService {
       reviewUrl,
       recipientEmail: String(recipientEmail).trim(),
       emailResult
+    };
+  }
+
+  /**
+   * Invite an external client by email with dedicated scoped login credentials
+   */
+  async inviteExternalClient(user, projectId, { email, clientName = '' }) {
+    if (!email || !/^\S+@\S+\.\S+$/.test(String(email).trim())) {
+      const error = new Error('A valid client email address is required');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const project = await this._authorizeReviewLinkManager(user, projectId, {
+      populateWorkspace: true,
+      deniedMessage: 'Access denied: You do not have permission to invite external clients'
+    });
+
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const rawToken = crypto.randomBytes(24).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+    const invite = await ClientInvite.create({
+      workspaceId: project.workspaceId?._id || project.workspaceId || user.workspaceId || null,
+      projectId: project._id,
+      email: normalizedEmail,
+      clientName: String(clientName || project.agreement?.clientName || '').trim(),
+      tokenHash,
+      invitedBy: user._id || user.id,
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+    });
+
+    const primaryOrigin = (config.clientUrl || 'http://localhost:3000').split(',')[0].trim().replace(/\/$/, '');
+    const inviteUrl = `${primaryOrigin}/register?clientInvite=${encodeURIComponent(rawToken)}`;
+    const studioName = project.workspaceId?.branding?.brandName || project.workspaceId?.name || 'Archvizon Studio';
+
+    const emailResult = await emailService.sendClientInviteEmail({
+      to: normalizedEmail,
+      clientName: invite.clientName || 'Client',
+      studioName,
+      projectName: project.name,
+      projectCode: project.projectCode,
+      inviteUrl,
+      inviteToken: rawToken
+    });
+
+    await ActivityLog.create({
+      actorId: user._id || user.id,
+      actorName: user.name || '',
+      projectId: project._id,
+      workspaceId: project.workspaceId?._id || project.workspaceId || user.workspaceId || null,
+      action: 'CLIENT_INVITED',
+      entityType: 'PROJECT',
+      entityId: project._id,
+      metadata: {
+        email: normalizedEmail,
+        inviteId: invite._id
+      }
+    });
+
+    return {
+      inviteId: invite._id,
+      email: normalizedEmail,
+      inviteUrl,
+      ...(config.env !== 'production' ? { inviteToken: rawToken } : {}),
+      emailResult
+    };
+  }
+
+  /**
+   * Generate downloadable PDF commercial summary / invoice for an authorized project
+   */
+  async generateProjectInvoice(user, projectId) {
+    const details = await this.getProjectById(user, projectId);
+    const project = details.project;
+    if (user.role === ROLES.VISUALIZATION_ARTIST) {
+      const error = new Error('Access denied: Artists cannot access project commercial invoices');
+      error.statusCode = 403;
+      throw error;
+    }
+    const workspace = project.workspaceId
+      ? await Workspace.findById(project.workspaceId).select('name branding').lean()
+      : null;
+
+    const buffer = await generateProjectInvoicePdf({
+      project,
+      changeOrders: details.changeOrders || [],
+      workspace
+    });
+
+    return {
+      buffer,
+      filename: `invoice-${project.projectCode || project._id}.pdf`
     };
   }
 }

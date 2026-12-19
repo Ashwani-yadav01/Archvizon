@@ -1,16 +1,46 @@
+const crypto = require('crypto');
 const mongoose = require('mongoose');
 const Organization = require('../models/Organization');
 const User = require('../models/User');
 const Project = require('../models/Project');
+const Assignment = require('../models/Assignment');
 const { ROLES } = require('../constants/roles');
 const notificationService = require('./notificationService');
 const { assertWorkspaceAccess } = require('../utils/workspaceAccess');
+const { assertWorkspacePlanQuota } = require('../utils/planQuota');
+
+const MEMBER_SELECT = 'name email role accountStatus phone organization createdAt';
 
 class OrganizationService {
+  _assertOrgManager(user, organization, deniedMessage) {
+    const userId = (user._id || user.id || '').toString();
+    const orgId = (organization._id || organization.id || '').toString();
+    const orgOwnerId = (organization.ownerId?._id || organization.ownerId || '').toString();
+    const userOrgId = (user.organizationId?._id || user.organizationId || '').toString();
+    const isFirstOwner = Boolean(
+      orgOwnerId && userId && orgOwnerId === userId && user.role === ROLES.FIRM_OWNER
+    );
+    const isSameOrgFirmOwner = Boolean(
+      orgId && userOrgId && orgId === userOrgId && user.role === ROLES.FIRM_OWNER
+    );
+    const isAdmin = user.role === ROLES.ADMIN;
+
+    if (!isFirstOwner && !isSameOrgFirmOwner && !isAdmin) {
+      const error = new Error(deniedMessage);
+      error.statusCode = 403;
+      throw error;
+    }
+  }
+
   /**
    * Create a new organization and bind the creating user as owner and first member
    */
   async createOrganization(user, data) {
+    if (user.accountType === 'EXTERNAL_CLIENT' || ![ROLES.FIRM_OWNER, ROLES.ADMIN].includes(user.role)) {
+      const error = new Error('Access denied: Only a Firm Owner can create a studio organization');
+      error.statusCode = 403;
+      throw error;
+    }
     const { name, organizationType, contactEmail, phone, address, settings } = data;
 
     if (!name || !name.trim()) {
@@ -48,7 +78,7 @@ class OrganizationService {
 
     return organization.populate([
       { path: 'ownerId', select: 'name email role' },
-      { path: 'memberIds', select: 'name email role organization' }
+      { path: 'memberIds', select: MEMBER_SELECT }
     ]);
   }
 
@@ -74,7 +104,7 @@ class OrganizationService {
 
     const organization = await Organization.findById(organizationId)
       .populate('ownerId', 'name email role')
-      .populate('memberIds', 'name email role organization createdAt')
+      .populate('memberIds', MEMBER_SELECT)
       .lean();
 
     if (!organization) return null;
@@ -108,16 +138,7 @@ class OrganizationService {
     }
 
     assertWorkspaceAccess(user, organization, 'organization');
-
-    const userId = (user._id || user.id).toString();
-    const isOwner = organization.ownerId.toString() === userId;
-    const isAdmin = user.role === ROLES.ADMIN;
-
-    if (!isOwner && !isAdmin) {
-      const error = new Error('Access denied: Only the organization owner can modify details');
-      error.statusCode = 403;
-      throw error;
-    }
+    this._assertOrgManager(user, organization, 'Access denied: Only the organization owner can modify details');
 
     if (data.name) organization.name = data.name.trim();
     if (data.organizationType) organization.organizationType = data.organizationType;
@@ -130,7 +151,7 @@ class OrganizationService {
 
     return organization.populate([
       { path: 'ownerId', select: 'name email role' },
-      { path: 'memberIds', select: 'name email role organization' }
+      { path: 'memberIds', select: MEMBER_SELECT }
     ]);
   }
 
@@ -158,16 +179,7 @@ class OrganizationService {
     }
 
     assertWorkspaceAccess(user, organization, 'organization');
-
-    const userId = (user._id || user.id).toString();
-    const isOwner = organization.ownerId.toString() === userId;
-    const isAdmin = user.role === ROLES.ADMIN;
-
-    if (!isOwner && !isAdmin) {
-      const error = new Error('Access denied: Only the organization owner can add members');
-      error.statusCode = 403;
-      throw error;
-    }
+    this._assertOrgManager(user, organization, 'Access denied: Only the organization owner can add members');
 
     const targetUser = await User.findOne({ email: email.trim().toLowerCase() });
     if (!targetUser) {
@@ -189,6 +201,10 @@ class OrganizationService {
       const error = new Error(`User with email "${email}" is already a member of this organization.`);
       error.statusCode = 400;
       throw error;
+    }
+
+    if (orgWorkspaceId && (!targetUser.workspaceId || targetUser.workspaceId.toString() !== orgWorkspaceId.toString())) {
+      await assertWorkspacePlanQuota(orgWorkspaceId, 'members');
     }
 
     organization.memberIds.push(targetUser._id);
@@ -213,7 +229,7 @@ class OrganizationService {
 
     return organization.populate([
       { path: 'ownerId', select: 'name email role' },
-      { path: 'memberIds', select: 'name email role organization' }
+      { path: 'memberIds', select: MEMBER_SELECT }
     ]);
   }
 
@@ -238,14 +254,10 @@ class OrganizationService {
 
     const userId = (user._id || user.id).toString();
     const targetUserIdStr = memberUserId.toString();
-    const isOwner = organization.ownerId.toString() === userId;
     const isSelfLeaving = userId === targetUserIdStr;
-    const isAdmin = user.role === ROLES.ADMIN;
 
-    if (!isOwner && !isSelfLeaving && !isAdmin) {
-      const error = new Error('Access denied: You cannot remove members from this organization');
-      error.statusCode = 403;
-      throw error;
+    if (!isSelfLeaving) {
+      this._assertOrgManager(user, organization, 'Access denied: You cannot remove members from this organization');
     }
 
     if (organization.ownerId.toString() === targetUserIdStr) {
@@ -258,18 +270,76 @@ class OrganizationService {
     organization.memberIds = organization.memberIds.filter((m) => m.toString() !== targetUserIdStr);
     await organization.save();
 
-    // Clear user organization link
-    await User.findByIdAndUpdate(memberUserId, { organizationId: null });
+    // Clean up user organization/workspace/staff bindings
+    const targetUser = typeof User.findById === 'function' ? await User.findById(memberUserId) : null;
+    if (targetUser && typeof targetUser.save === 'function') {
+      targetUser.organizationId = null;
+      targetUser.organization = '';
+      if (
+        organization.workspaceId &&
+        targetUser.workspaceId &&
+        targetUser.workspaceId.toString() === organization.workspaceId.toString()
+      ) {
+        targetUser.workspaceId = null;
+      }
+      if ([ROLES.PROJECT_MANAGER, ROLES.VISUALIZATION_ARTIST].includes(targetUser.role)) {
+        targetUser.role = ROLES.FIRM_OWNER;
+      }
+      await targetUser.save();
+    } else {
+      await User.findByIdAndUpdate(memberUserId, {
+        organizationId: null,
+        organization: '',
+        ...(organization.workspaceId ? { workspaceId: null } : {})
+      });
+    }
+
+    // Revoke active project assignments within this organization/workspace
+    const orgProjectFilter = organization.workspaceId
+      ? { $or: [{ organizationId: organization._id }, { workspaceId: organization.workspaceId }] }
+      : { organizationId: organization._id };
+    const projectQuery = Project.find(orgProjectFilter);
+    if (projectQuery && typeof projectQuery.select === 'function') {
+      const orgProjects = await projectQuery.select('_id').lean();
+      if (Array.isArray(orgProjects) && orgProjects.length > 0) {
+        await Assignment.deleteMany({
+          assignedTo: memberUserId,
+          projectId: { $in: orgProjects.map((p) => p._id) }
+        });
+      }
+    }
 
     return organization.populate([
       { path: 'ownerId', select: 'name email role' },
-      { path: 'memberIds', select: 'name email role organization' }
+      { path: 'memberIds', select: MEMBER_SELECT }
     ]);
   }
 
+  _generateRandomPassword() {
+    const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%';
+    let pwd = 'AV-';
+    for (let i = 0; i < 10; i++) {
+      pwd += chars.charAt(crypto.randomInt(0, chars.length));
+    }
+    return pwd;
+  }
+
+  _buildEmployeeEmailCandidate(name, orgName, withRandomSuffix = false) {
+    const nameSlug = String(name || 'employee')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '.')
+      .replace(/^\.+|\.+$/g, '') || 'employee';
+    const orgSlug = String(orgName || 'studio')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '') || 'studio';
+    const suffix = withRandomSuffix ? `.${crypto.randomInt(1000, 9999)}` : '';
+    return `${nameSlug}${suffix}@${orgSlug}.archvizon.com`;
+  }
+
   /**
-   * Provision a team member with direct credentials and an assigned role
-   * (Direct Provisioning for VISUALIZATION_ARTIST and PROJECT_MANAGER)
+   * Create/provision an employee with generated or provided email & password and an assigned role
    */
   async provisionMember(user, orgId, { name, email, password, role }) {
     if (!mongoose.Types.ObjectId.isValid(orgId)) {
@@ -284,21 +354,23 @@ class OrganizationService {
       throw error;
     }
 
-    if (!email || !/^\S+@\S+\.\S+$/.test(email)) {
+    const hasExplicitEmail = email !== undefined && email !== null && String(email).trim() !== '';
+    if (hasExplicitEmail && !/^\S+@\S+\.\S+$/.test(String(email).trim())) {
       const error = new Error('A valid email address is required');
       error.statusCode = 400;
       throw error;
     }
 
-    if (!password || password.length < 8) {
+    const hasExplicitPassword = password !== undefined && password !== null && String(password).trim() !== '';
+    if (hasExplicitPassword && String(password).length < 8) {
       const error = new Error('Temporary password must be at least 8 characters long');
       error.statusCode = 400;
       throw error;
     }
 
-    const allowedRoles = [ROLES.VISUALIZATION_ARTIST, ROLES.PROJECT_MANAGER];
+    const allowedRoles = [ROLES.VISUALIZATION_ARTIST, ROLES.PROJECT_MANAGER, ROLES.FIRM_OWNER];
     if (role && !allowedRoles.includes(role)) {
-      const error = new Error('Invalid role specified. Must be PROJECT_MANAGER or VISUALIZATION_ARTIST.');
+      const error = new Error('Invalid role specified. Must be FIRM_OWNER, PROJECT_MANAGER, or VISUALIZATION_ARTIST.');
       error.statusCode = 400;
       throw error;
     }
@@ -312,24 +384,37 @@ class OrganizationService {
     }
 
     assertWorkspaceAccess(user, organization, 'organization');
-
-    const userId = (user._id || user.id).toString();
-    const isOwner = organization.ownerId.toString() === userId;
-    const isAdmin = user.role === ROLES.ADMIN;
-
-    if (!isOwner && !isAdmin) {
-      const error = new Error('Access denied: Only the organization owner can provision team members');
-      error.statusCode = 403;
-      throw error;
-    }
+    this._assertOrgManager(user, organization, 'Access denied: Only the organization owner can provision team members');
 
     const orgWorkspaceId = organization.workspaceId || user.workspaceId || null;
-    const normalizedEmail = email.trim().toLowerCase();
+    let normalizedEmail = hasExplicitEmail ? String(email).trim().toLowerCase() : null;
+    if (!normalizedEmail) {
+      let candidate = this._buildEmployeeEmailCandidate(name, organization.name, false);
+      const taken = await User.findOne({ email: candidate });
+      if (taken) {
+        candidate = this._buildEmployeeEmailCandidate(name, organization.name, true);
+      }
+      normalizedEmail = candidate;
+    }
+
+    const resolvedPassword = hasExplicitPassword ? String(password) : this._generateRandomPassword();
     const existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
       if (existingUser.workspaceId && orgWorkspaceId && existingUser.workspaceId.toString() !== orgWorkspaceId.toString()) {
         const error = new Error('Access denied: User belongs to another studio workspace');
         error.statusCode = 403;
+        throw error;
+      }
+
+      if (existingUser.role === ROLES.ADMIN) {
+        const error = new Error('Cannot overwrite the role of a platform administrator');
+        error.statusCode = 403;
+        throw error;
+      }
+
+      if (organization.ownerId.toString() === existingUser._id.toString()) {
+        const error = new Error('Cannot overwrite the role of the organization owner');
+        error.statusCode = 400;
         throw error;
       }
 
@@ -362,7 +447,7 @@ class OrganizationService {
 
       const updated = await Organization.findById(orgId).populate([
         { path: 'ownerId', select: 'name email role' },
-        { path: 'memberIds', select: 'name email role organization createdAt' }
+        { path: 'memberIds', select: MEMBER_SELECT }
       ]);
 
       return {
@@ -377,7 +462,8 @@ class OrganizationService {
     }
 
     // Hash password and create brand new member
-    const passwordHash = await User.hashPassword(password);
+    await assertWorkspacePlanQuota(orgWorkspaceId, 'members');
+    const passwordHash = await User.hashPassword(resolvedPassword);
     const newMember = await User.create({
       name: name.trim(),
       email: normalizedEmail,
@@ -403,7 +489,7 @@ class OrganizationService {
 
     const updated = await Organization.findById(orgId).populate([
       { path: 'ownerId', select: 'name email role' },
-      { path: 'memberIds', select: 'name email role organization createdAt' }
+      { path: 'memberIds', select: MEMBER_SELECT }
     ]);
 
     return {
@@ -412,13 +498,14 @@ class OrganizationService {
         id: newMember._id,
         name: newMember.name,
         email: newMember.email,
-        role: newMember.role
+        role: newMember.role,
+        temporaryPassword: resolvedPassword
       }
     };
   }
 
   /**
-   * Update the organizational role of a team member (Artist <-> PM)
+   * Update the organizational role of a team member
    */
   async updateMemberRole(user, orgId, memberUserId, newRole) {
     if (!mongoose.Types.ObjectId.isValid(orgId) || !mongoose.Types.ObjectId.isValid(memberUserId)) {
@@ -435,20 +522,11 @@ class OrganizationService {
     }
 
     assertWorkspaceAccess(user, organization, 'organization');
+    this._assertOrgManager(user, organization, 'Access denied: Only the organization owner can change member roles');
 
-    const userId = (user._id || user.id).toString();
-    const isOwner = organization.ownerId.toString() === userId;
-    const isAdmin = user.role === ROLES.ADMIN;
-
-    if (!isOwner && !isAdmin) {
-      const error = new Error('Access denied: Only the organization owner can change member roles');
-      error.statusCode = 403;
-      throw error;
-    }
-
-    const allowedRoles = [ROLES.VISUALIZATION_ARTIST, ROLES.PROJECT_MANAGER];
+    const allowedRoles = [ROLES.VISUALIZATION_ARTIST, ROLES.PROJECT_MANAGER, ROLES.FIRM_OWNER];
     if (!allowedRoles.includes(newRole)) {
-      const error = new Error('Invalid role specified. Must be PROJECT_MANAGER or VISUALIZATION_ARTIST.');
+      const error = new Error('Invalid role specified. Must be FIRM_OWNER, PROJECT_MANAGER, or VISUALIZATION_ARTIST.');
       error.statusCode = 400;
       throw error;
     }
@@ -461,11 +539,111 @@ class OrganizationService {
       throw error;
     }
 
+    if (organization.ownerId && organization.ownerId.toString() === targetUserIdStr) {
+      const error = new Error('Cannot change the role of the organization owner');
+      error.statusCode = 400;
+      throw error;
+    }
+
     await User.findByIdAndUpdate(memberUserId, { role: newRole });
 
     return Organization.findById(orgId).populate([
       { path: 'ownerId', select: 'name email role' },
-      { path: 'memberIds', select: 'name email role organization createdAt' }
+      { path: 'memberIds', select: MEMBER_SELECT }
+    ]);
+  }
+
+  /**
+   * Modify an organization member's details (name, phone, role, accountStatus)
+   */
+  async updateMember(user, orgId, memberUserId, data = {}) {
+    if (!mongoose.Types.ObjectId.isValid(orgId) || !mongoose.Types.ObjectId.isValid(memberUserId)) {
+      const error = new Error('Invalid ID format');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const organization = await Organization.findById(orgId);
+    if (!organization) {
+      const error = new Error('Organization not found');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    assertWorkspaceAccess(user, organization, 'organization');
+    this._assertOrgManager(user, organization, 'Access denied: Only the organization owner can modify members');
+
+    const targetUserIdStr = memberUserId.toString();
+    const isMember = organization.memberIds.some((m) => m.toString() === targetUserIdStr);
+    if (!isMember) {
+      const error = new Error('User is not a member of this organization');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const targetUser = await User.findById(memberUserId);
+    if (!targetUser) {
+      const error = new Error('Member account not found');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    if (targetUser.role === ROLES.ADMIN && user.role !== ROLES.ADMIN) {
+      const error = new Error('Cannot modify a platform administrator account');
+      error.statusCode = 403;
+      throw error;
+    }
+
+    const isTargetOrgOwner = organization.ownerId && organization.ownerId.toString() === targetUserIdStr;
+
+    if (data.name !== undefined) {
+      const trimmedName = String(data.name).trim();
+      if (trimmedName.length < 2) {
+        const error = new Error('Member name must be at least 2 characters');
+        error.statusCode = 400;
+        throw error;
+      }
+      targetUser.name = trimmedName;
+    }
+
+    if (data.phone !== undefined) {
+      targetUser.phone = String(data.phone || '').trim();
+    }
+
+    if (data.role !== undefined && data.role !== targetUser.role) {
+      if (isTargetOrgOwner) {
+        const error = new Error('Cannot change the role of the organization owner');
+        error.statusCode = 400;
+        throw error;
+      }
+      const allowedRoles = [ROLES.VISUALIZATION_ARTIST, ROLES.PROJECT_MANAGER, ROLES.FIRM_OWNER];
+      if (!allowedRoles.includes(data.role)) {
+        const error = new Error('Invalid role specified. Must be FIRM_OWNER, PROJECT_MANAGER, or VISUALIZATION_ARTIST.');
+        error.statusCode = 400;
+        throw error;
+      }
+      targetUser.role = data.role;
+    }
+
+    if (data.accountStatus !== undefined && data.accountStatus !== targetUser.accountStatus) {
+      if (isTargetOrgOwner) {
+        const error = new Error('Cannot suspend the organization owner');
+        error.statusCode = 400;
+        throw error;
+      }
+      if (!['ACTIVE', 'SUSPENDED'].includes(data.accountStatus)) {
+        const error = new Error('Invalid account status. Must be ACTIVE or SUSPENDED');
+        error.statusCode = 400;
+        throw error;
+      }
+      targetUser.accountStatus = data.accountStatus;
+    }
+
+    await targetUser.save();
+
+    return Organization.findById(orgId).populate([
+      { path: 'ownerId', select: 'name email role' },
+      { path: 'memberIds', select: MEMBER_SELECT }
     ]);
   }
 }

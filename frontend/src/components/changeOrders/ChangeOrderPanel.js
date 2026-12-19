@@ -7,15 +7,26 @@ import {
   XCircle,
   AlertTriangle,
   Plus,
-  X
+  X,
+  Download,
+  CreditCard
 } from 'lucide-react';
 import { formatMoney } from '../projects/ProjectAgreementCard';
 import changeOrderService from '../../services/changeOrderService';
+import projectService from '../../services/projectService';
+import { downloadFileFromUrl } from '../../utils/assetUrl';
 
 const STATUS_BADGE = {
   AWAITING_APPROVAL: 'bg-amber-950/80 text-amber-300 border-amber-700',
   APPROVED: 'bg-emerald-950/80 text-emerald-300 border-emerald-700',
   REJECTED: 'bg-rose-950/80 text-rose-300 border-rose-700'
+};
+
+const PAYMENT_BADGE = {
+  PAID: 'bg-emerald-950/80 text-emerald-300 border-emerald-700',
+  PENDING: 'bg-sky-950/80 text-sky-300 border-sky-700',
+  WAIVED: 'bg-slate-800 text-slate-300 border-slate-700',
+  UNPAID: 'bg-amber-950/60 text-amber-300 border-amber-800'
 };
 
 export default function ChangeOrderPanel({
@@ -26,6 +37,7 @@ export default function ChangeOrderPanel({
   canCreate = false,
   canRespond = false,
   onRespondOverride = null,
+  invoiceUrlOverride = null,
   onChanged
 }) {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -36,6 +48,8 @@ export default function ChangeOrderPanel({
   const [deadlineImpactDays, setDeadlineImpactDays] = useState('0');
   const [creating, setCreating] = useState(false);
   const [respondingId, setRespondingId] = useState(null);
+  const [payingId, setPayingId] = useState(null);
+  const [downloadingInvoice, setDownloadingInvoice] = useState(false);
   const [responseNotesMap, setResponseNotesMap] = useState({});
   const [error, setError] = useState('');
 
@@ -120,6 +134,35 @@ export default function ChangeOrderPanel({
     }
   };
 
+  const handleMarkPaid = async (coId) => {
+    try {
+      setPayingId(coId);
+      setError('');
+      await changeOrderService.recordPayment(coId, {
+        paymentStatus: 'PAID',
+        paymentMethod: 'MANUAL_SETTLEMENT'
+      });
+      if (onChanged) await onChanged();
+    } catch (err) {
+      setError(err?.message || 'Failed to update payment status');
+    } finally {
+      setPayingId(null);
+    }
+  };
+
+  const handleDownloadInvoice = async () => {
+    try {
+      setDownloadingInvoice(true);
+      setError('');
+      const url = invoiceUrlOverride || projectService.getInvoiceUrl(projectId);
+      await downloadFileFromUrl(url, { defaultFilename: `invoice-${projectId}.pdf` });
+    } catch (err) {
+      setError(err?.message || 'Failed to download invoice PDF');
+    } finally {
+      setDownloadingInvoice(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Commercial Summary Strip */}
@@ -164,19 +207,32 @@ export default function ChangeOrderPanel({
           </p>
         </div>
 
-        {canCreate && (
-          <button
-            type="button"
-            onClick={openBuilder}
-            className="arch-button-primary text-xs py-2 px-3.5 flex items-center gap-1.5 self-start sm:self-auto"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>
-              Create Change Order
-              {unbilledAdditionalRevisions.length > 0 ? ` (${unbilledAdditionalRevisions.length})` : ''}
-            </span>
-          </button>
-        )}
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          {projectId && (
+            <button
+              type="button"
+              onClick={handleDownloadInvoice}
+              disabled={downloadingInvoice}
+              className="arch-button-secondary text-xs py-2 px-3 flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5 text-sky-400" />
+              <span>{downloadingInvoice ? 'Generating PDF...' : 'Invoice PDF'}</span>
+            </button>
+          )}
+          {canCreate && (
+            <button
+              type="button"
+              onClick={openBuilder}
+              className="arch-button-primary text-xs py-2 px-3.5 flex items-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>
+                Create Change Order
+                {unbilledAdditionalRevisions.length > 0 ? ` (${unbilledAdditionalRevisions.length})` : ''}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
 
       {error && (
@@ -209,6 +265,15 @@ export default function ChangeOrderPanel({
                     >
                       {co.status.replace(/_/g, ' ')}
                     </span>
+                    {co.status === 'APPROVED' && (
+                      <span
+                        className={`px-2 py-0.5 text-[10px] font-mono font-semibold rounded border ${
+                          PAYMENT_BADGE[co.paymentStatus || 'UNPAID'] || PAYMENT_BADGE.UNPAID
+                        }`}
+                      >
+                        {(co.paymentStatus || 'UNPAID').replace(/_/g, ' ')}
+                      </span>
+                    )}
                   </div>
                   <p className="text-[11px] text-slate-400 font-mono">
                     Issued {new Date(co.createdAt).toLocaleString()}
@@ -314,6 +379,17 @@ export default function ChangeOrderPanel({
                   </span>
                   {co.responseNotes && (
                     <span className="text-slate-300 italic">&ldquo;{co.responseNotes}&rdquo;</span>
+                  )}
+                  {canCreate && co.status === 'APPROVED' && co.paymentStatus !== 'PAID' && (
+                    <button
+                      type="button"
+                      disabled={payingId === co._id}
+                      onClick={() => handleMarkPaid(co._id)}
+                      className="px-2.5 py-1 rounded bg-emerald-900/60 hover:bg-emerald-800/80 border border-emerald-700 text-emerald-200 text-[10px] font-mono flex items-center gap-1 transition"
+                    >
+                      <CreditCard className="w-3 h-3" />
+                      <span>{payingId === co._id ? 'Updating...' : 'Mark Paid'}</span>
+                    </button>
                   )}
                 </div>
               )}

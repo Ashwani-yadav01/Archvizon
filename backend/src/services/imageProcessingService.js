@@ -3,6 +3,7 @@ const path = require('path');
 const sharp = require('sharp');
 const storageService = require('./storageService');
 const Asset = require('../models/Asset');
+const { sanitizeSvgContent } = require('../utils/fileValidation');
 
 const RASTER_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const SUPPORTED_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.svg']);
@@ -54,7 +55,7 @@ class ImageProcessingService {
   }
 
   _injectSvgWatermark(svgBuffer, labelText = 'ARCHVIZON • PREVIEW ONLY') {
-    const rawSvg = svgBuffer.toString('utf8');
+    const rawSvg = sanitizeSvgContent(svgBuffer.toString('utf8'));
     const safeText = this._escapeXml(labelText);
     const wmGroup = `
   <g pointer-events="none" opacity="0.34">

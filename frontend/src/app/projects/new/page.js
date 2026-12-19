@@ -17,13 +17,15 @@ import projectService from '../../../services/projectService';
 
 export default function NewProjectPage() {
   const router = useRouter();
-  const { isAuthenticated, isLoading } = useAuth();
+  const { user, isAuthenticated, isLoading } = useAuth();
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
       router.push('/login');
+    } else if (!isLoading && isAuthenticated && user && !['FIRM_OWNER', 'ADMIN'].includes(user.role)) {
+      router.push('/dashboard');
     }
-  }, [isLoading, isAuthenticated, router]);
+  }, [isLoading, isAuthenticated, user, router]);
 
   const [name, setName] = useState('');
   const [clientName, setClientName] = useState('');

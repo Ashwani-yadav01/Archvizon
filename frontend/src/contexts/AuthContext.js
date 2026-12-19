@@ -3,37 +3,23 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import authService from '../services/authService';
-import api from '../services/api';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [token, setTokenState] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const router = useRouter();
 
-  // Hydrate user on mount
+  // Hydrate user on mount via HttpOnly session cookie
   useEffect(() => {
     let active = true;
     const hydrateUser = async () => {
-      const storedToken = api.getToken();
-      if (!storedToken) {
-        if (active) setIsLoading(false);
-        return;
-      }
-
-      if (active) setTokenState(storedToken);
       try {
         const currentUser = await authService.getCurrentUser();
         if (active) setUser(currentUser);
       } catch (error) {
-        console.error('Failed to authenticate stored session:', error.message);
-        api.setToken(null);
-        if (active) {
-          setTokenState(null);
-          setUser(null);
-        }
+        if (active) setUser(null);
       } finally {
         if (active) setIsLoading(false);
       }
@@ -50,7 +36,6 @@ export function AuthProvider({ children }) {
     try {
       const data = await authService.login({ email, password });
       setUser(data.user);
-      setTokenState(data.token);
       return data.user;
     } finally {
       setIsLoading(false);
@@ -62,26 +47,24 @@ export function AuthProvider({ children }) {
     try {
       const data = await authService.registerFirm(formData);
       setUser(data.user);
-      setTokenState(data.token);
       return data.user;
     } finally {
       setIsLoading(false);
     }
   }, []);
 
-  const logout = useCallback(() => {
-    authService.logout();
+  const logout = useCallback(async () => {
+    await authService.logout();
     setUser(null);
-    setTokenState(null);
     router.push('/login');
   }, [router]);
 
   const contextValue = useMemo(
     () => ({
       user,
-      token,
+      token: null,
       role: user?.role || null,
-      accountType: 'FIRM',
+      accountType: user?.accountType || 'FIRM',
       isFirm: true,
       isAuthenticated: !!user,
       isLoading,
@@ -89,7 +72,7 @@ export function AuthProvider({ children }) {
       registerFirm,
       logout
     }),
-    [user, token, isLoading, login, registerFirm, logout]
+    [user, isLoading, login, registerFirm, logout]
   );
 
   return (

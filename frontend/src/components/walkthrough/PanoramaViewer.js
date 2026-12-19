@@ -232,7 +232,7 @@ export default function PanoramaViewer({
         {isLoading && (
           <div className="text-center p-8 space-y-2 text-slate-400">
             <Sparkles className="w-8 h-8 text-sky-400 animate-spin mx-auto" />
-            <p className="text-xs font-mono">Loading 360° spherical projection...</p>
+            <p className="text-xs font-mono">Loading 360°...</p>
           </div>
         )}
 

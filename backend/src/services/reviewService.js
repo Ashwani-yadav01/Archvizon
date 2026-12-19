@@ -15,6 +15,8 @@ const storageService = require('./storageService');
 const imageProcessingService = require('./imageProcessingService');
 const notificationService = require('./notificationService');
 const emailService = require('./emailService');
+const realtimeService = require('./realtimeService');
+const { generateProjectInvoicePdf } = require('./invoiceService');
 const User = require('../models/User');
 const { computeCommercialSummary } = require('../utils/commercialSummary');
 const {
@@ -36,12 +38,18 @@ class ReviewService {
       reviewToken: token.trim(),
       reviewLinkEnabled: true
     })
-      .populate('workspaceId', 'name slug branding')
+      .populate('workspaceId', 'name slug branding status')
       .populate('ownerId', 'name');
 
     if (!project) {
       const error = new Error('This private client review link is invalid or has been revoked');
       error.statusCode = 404;
+      throw error;
+    }
+
+    if (project.workspaceId && project.workspaceId.status === 'SUSPENDED') {
+      const error = new Error('Studio workspace is currently suspended. Please contact support.');
+      error.statusCode = 403;
       throw error;
     }
 
@@ -147,7 +155,6 @@ class ReviewService {
       changeOrderId: r.changeOrderId || null,
       status: r.status,
       requestedByName: r.requestedByName || r.requestedBy?.name || 'Client',
-      requestedByEmail: r.requestedByEmail || '',
       attachmentAssetId: r.attachmentAssetId || null,
       attachmentName: r.attachmentName || '',
       response: r.response
@@ -245,14 +252,17 @@ class ReviewService {
       }
     }
 
-    const resolved = await storageService.resolveReadableAsset(
-      targetKey,
-      'Deliverable file is missing from storage'
-    );
+    const resolved = await storageService.resolveDownloadOrStream(targetKey, {
+      originalName: targetName,
+      disposition: isPreview ? 'inline' : 'attachment',
+      mimeType: targetMime,
+      missingMessage: 'Deliverable file is missing from storage'
+    });
 
     return {
       filePath: resolved.filePath,
       stream: resolved.stream,
+      presignedUrl: resolved.presignedUrl || null,
       mimeType: targetMime,
       originalName: targetName,
       size: resolved.size !== null && resolved.size !== undefined ? resolved.size : targetSize
@@ -440,17 +450,20 @@ class ReviewService {
     }
 
     const asset = revision.attachmentAssetId;
-    const { filePath, stream } = await storageService.resolveReadableAsset(
-      asset.storageKey,
-      'Attachment file is missing from storage'
-    );
+    const resolved = await storageService.resolveDownloadOrStream(asset.storageKey, {
+      originalName: asset.originalName,
+      disposition: 'inline',
+      mimeType: asset.mimeType,
+      missingMessage: 'Attachment file is missing from storage'
+    });
 
     return {
-      filePath,
-      stream,
+      filePath: resolved.filePath,
+      stream: resolved.stream,
+      presignedUrl: resolved.presignedUrl || null,
       mimeType: asset.mimeType,
       originalName: asset.originalName,
-      size: asset.size
+      size: resolved.size !== null && resolved.size !== undefined ? resolved.size : asset.size
     };
   }
 
@@ -496,13 +509,23 @@ class ReviewService {
     changeOrder.respondedAt = new Date();
     changeOrder.responseNotes = String(responseNotes || '').trim();
     await changeOrder.save();
+    realtimeService.emitToProject(project._id, 'change_order', {
+      changeOrderId: changeOrder._id,
+      status: changeOrder.status
+    });
 
     let previousDeadline = null;
     let newDeadline = null;
+    let deadlineInitializedFromApproval = false;
     const impactDays = Number(changeOrder.deadlineImpactDays || 0);
-    if (normalizedDecision === 'APPROVED' && impactDays > 0 && project.deadline && typeof project.save === 'function') {
-      previousDeadline = new Date(project.deadline);
-      newDeadline = new Date(previousDeadline.getTime() + impactDays * 86400000);
+    if (normalizedDecision === 'APPROVED' && impactDays > 0 && typeof project.save === 'function') {
+      if (project.deadline) {
+        previousDeadline = new Date(project.deadline);
+        newDeadline = new Date(previousDeadline.getTime() + impactDays * 86400000);
+      } else {
+        deadlineInitializedFromApproval = true;
+        newDeadline = new Date(Date.now() + impactDays * 86400000);
+      }
       project.deadline = newDeadline;
       await project.save();
     }
@@ -563,7 +586,7 @@ class ReviewService {
         revisedProjectPrice: changeOrder.revisedProjectPrice,
         decision: normalizedDecision,
         responseNotes: changeOrder.responseNotes,
-        ...(newDeadline ? { previousDeadline, newDeadline, deadlineImpactDays: impactDays } : {})
+        ...(newDeadline ? { previousDeadline, newDeadline, deadlineImpactDays: impactDays, deadlineInitializedFromApproval } : {})
       }
     });
 
@@ -728,17 +751,34 @@ class ReviewService {
     }
 
     const asset = deliverable.originalAssetId;
-    const resolved = await storageService.resolveReadableAsset(
-      asset.storageKey,
-      'Original source image is missing from storage'
-    );
+    const resolved = await storageService.resolveDownloadOrStream(asset.storageKey, {
+      originalName: asset.originalName,
+      disposition: 'inline',
+      mimeType: asset.mimeType,
+      missingMessage: 'Original source image is missing from storage'
+    });
 
     return {
       filePath: resolved.filePath,
       stream: resolved.stream,
+      presignedUrl: resolved.presignedUrl || null,
       mimeType: asset.mimeType,
       originalName: asset.originalName,
       size: resolved.size !== null && resolved.size !== undefined ? resolved.size : asset.size
+    };
+  }
+
+  async getReviewInvoicePdf(token) {
+    const project = await this._getAuthorizedProjectByToken(token);
+    const changeOrders = await ChangeOrder.find({ projectId: project._id }).sort({ createdAt: -1 }).lean();
+    const buffer = await generateProjectInvoicePdf({
+      project,
+      changeOrders,
+      workspace: project.workspaceId || null
+    });
+    return {
+      buffer,
+      filename: `invoice-${project.projectCode || project._id}.pdf`
     };
   }
 }

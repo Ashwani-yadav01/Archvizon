@@ -1,16 +1,23 @@
-/**
- * In-memory sliding window rate limiter for security-sensitive endpoints (login, register, auth)
- * Complies with AGENTS.md Section 7 & 12 (Security Requirements)
- */
-function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 100, message = 'Too many requests, please try again later.' } = {}) {
-  const requests = new Map();
+const mongoose = require('mongoose');
+const RateLimit = require('../models/RateLimit');
 
-  // Periodic cleanup of expired IP records
+/**
+ * Distributed-ready sliding window rate limiter backed by MongoDB TTL collection
+ * with automatic in-memory fallback when MongoDB is unavailable.
+ */
+function createRateLimiter({
+  windowMs = 15 * 60 * 1000,
+  max = 100,
+  prefix = 'rl',
+  message = 'Too many requests, please try again later.'
+} = {}) {
+  const fallbackRequests = new Map();
+
   const cleanupInterval = setInterval(() => {
     const now = Date.now();
-    for (const [key, record] of requests.entries()) {
+    for (const [key, record] of fallbackRequests.entries()) {
       if (now - record.resetTime > windowMs) {
-        requests.delete(key);
+        fallbackRequests.delete(key);
       }
     }
   }, Math.max(windowMs, 60000));
@@ -19,28 +26,64 @@ function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 100, message = 'To
     cleanupInterval.unref();
   }
 
-  return (req, res, next) => {
-    // Disable in test environment to avoid blocking test runners
-    if (process.env.NODE_ENV === 'test') {
-      return next();
+  async function incrementInMongo(key, now) {
+    const nextReset = now + windowMs;
+    const expiresAt = new Date(nextReset);
+
+    // First reset expired window atomically if present, else insert or increment
+    let doc = await RateLimit.findOneAndUpdate(
+      { key, resetTime: { $gt: now } },
+      { $inc: { count: 1 } },
+      { new: true }
+    );
+
+    if (!doc) {
+      doc = await RateLimit.findOneAndUpdate(
+        { key },
+        { $set: { count: 1, resetTime: nextReset, expiresAt } },
+        { upsert: true, new: true }
+      );
     }
 
-    const ip = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
-    const now = Date.now();
+    return { count: doc.count, resetTime: doc.resetTime };
+  }
 
-    let record = requests.get(ip);
+  function incrementInMemory(key, now) {
+    let record = fallbackRequests.get(key);
     if (!record || now > record.resetTime) {
       record = {
         count: 1,
         resetTime: now + windowMs
       };
-      requests.set(ip, record);
+      fallbackRequests.set(key, record);
     } else {
       record.count += 1;
     }
+    return record;
+  }
+
+  return async (req, res, next) => {
+    if (process.env.NODE_ENV === 'test') {
+      return next();
+    }
+
+    const ip = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown';
+    const key = `${prefix}:${ip}`;
+    const now = Date.now();
+
+    let record;
+    if (mongoose.connection.readyState === 1) {
+      try {
+        record = await incrementInMongo(key, now);
+      } catch {
+        record = incrementInMemory(key, now);
+      }
+    } else {
+      record = incrementInMemory(key, now);
+    }
 
     const remaining = Math.max(0, max - record.count);
-    const retryAfterSeconds = Math.ceil((record.resetTime - now) / 1000);
+    const retryAfterSeconds = Math.max(1, Math.ceil((record.resetTime - now) / 1000));
 
     res.setHeader('X-RateLimit-Limit', max);
     res.setHeader('X-RateLimit-Remaining', remaining);
@@ -55,20 +98,22 @@ function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 100, message = 'To
       });
     }
 
-    next();
+    return next();
   };
 }
 
 module.exports = {
   createRateLimiter,
   authLimiter: createRateLimiter({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 60, // 60 attempts per 15 min per IP
+    prefix: 'auth',
+    windowMs: 15 * 60 * 1000,
+    max: 60,
     message: 'Too many authentication attempts. Please try again after 15 minutes.'
   }),
   reviewLimiter: createRateLimiter({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 200, // 200 portal/asset requests per 15 min per IP
+    prefix: 'review',
+    windowMs: 15 * 60 * 1000,
+    max: 200,
     message: 'Too many review portal requests. Please try again shortly.'
   })
 };

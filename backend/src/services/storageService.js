@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3');
+const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const config = require('../config/env');
 
 class StorageService {
@@ -42,6 +43,8 @@ class StorageService {
       this._s3Client = new S3Client({
         region: config.s3.region || 'auto',
         ...(config.s3.endpoint ? { endpoint: config.s3.endpoint, forcePathStyle: true } : {}),
+        requestChecksumCalculation: 'WHEN_REQUIRED',
+        responseChecksumValidation: 'WHEN_REQUIRED',
         credentials: {
           accessKeyId: config.s3.accessKeyId,
           secretAccessKey: config.s3.secretAccessKey
@@ -61,7 +64,19 @@ class StorageService {
   }
 
   getFilePath(storageKey) {
-    return path.resolve(this.uploadDir, storageKey);
+    if (!storageKey || typeof storageKey !== 'string' || storageKey.includes('\0')) {
+      const error = new Error('Invalid storage key');
+      error.statusCode = 400;
+      throw error;
+    }
+    const baseDir = path.resolve(this.uploadDir);
+    const resolved = path.resolve(baseDir, storageKey);
+    if (resolved !== baseDir && !resolved.startsWith(baseDir + path.sep)) {
+      const error = new Error('Invalid storage key: path traversal detected');
+      error.statusCode = 400;
+      throw error;
+    }
+    return resolved;
   }
 
   fileExists(storageKey) {
@@ -187,6 +202,120 @@ class StorageService {
       }
     }
     return { filePath, stream, size };
+  }
+
+  buildProjectStorageKey(projectId, originalName = 'file') {
+    const safeProjectId = String(projectId || 'general').replace(/[^a-zA-Z0-9_-]/g, '') || 'general';
+    const ext = path.extname(originalName).toLowerCase();
+    const baseName = path.basename(originalName, ext).replace(/[^a-zA-Z0-9_-]/g, '_') || 'file';
+    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
+    return `projects/${safeProjectId}/${baseName}-${uniqueSuffix}${ext}`;
+  }
+
+  async headObject(storageKey) {
+    this.getFilePath(storageKey);
+    if (!this.isS3Configured()) {
+      const filePath = this.getFilePath(storageKey);
+      if (!fs.existsSync(filePath)) return { exists: false };
+      const stat = await fs.promises.stat(filePath);
+      return { exists: true, contentLength: stat.size, contentType: 'application/octet-stream' };
+    }
+    try {
+      const client = this.getS3Client();
+      const head = await client.send(
+        new HeadObjectCommand({
+          Bucket: config.s3.bucket,
+          Key: storageKey
+        })
+      );
+      return {
+        exists: true,
+        contentLength: head.ContentLength ?? null,
+        contentType: head.ContentType || 'application/octet-stream'
+      };
+    } catch {
+      return { exists: false };
+    }
+  }
+
+  async readRangeBuffer(storageKey, start = 0, end = 63) {
+    if (!this.isS3Configured()) {
+      const filePath = this.getFilePath(storageKey);
+      const fd = await fs.promises.open(filePath, 'r');
+      try {
+        const len = Math.max(1, end - start + 1);
+        const buf = Buffer.alloc(len);
+        const { bytesRead } = await fd.read(buf, 0, len, start);
+        return buf.subarray(0, bytesRead);
+      } finally {
+        await fd.close();
+      }
+    }
+
+    const client = this.getS3Client();
+    const response = await client.send(
+      new GetObjectCommand({
+        Bucket: config.s3.bucket,
+        Key: storageKey,
+        Range: `bytes=${start}-${end}`
+      })
+    );
+    const chunks = [];
+    for await (const chunk of response.Body) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks);
+  }
+
+  async createPresignedUploadUrl(storageKey, { contentType = 'application/octet-stream', expiresIn = 600 } = {}) {
+    this.getFilePath(storageKey);
+    const client = this.getS3Client();
+    if (!client) {
+      const err = new Error('S3/B2 storage is not configured');
+      err.statusCode = 400;
+      throw err;
+    }
+    const command = new PutObjectCommand({
+      Bucket: config.s3.bucket,
+      Key: storageKey,
+      ContentType: contentType
+    });
+    return getSignedUrl(client, command, { expiresIn });
+  }
+
+  async createPresignedDownloadUrl(
+    storageKey,
+    { originalName = 'file', disposition = 'attachment', mimeType = 'application/octet-stream', expiresIn = 300 } = {}
+  ) {
+    this.getFilePath(storageKey);
+    const client = this.getS3Client();
+    if (!client) {
+      const err = new Error('S3/B2 storage is not configured');
+      err.statusCode = 400;
+      throw err;
+    }
+    const command = new GetObjectCommand({
+      Bucket: config.s3.bucket,
+      Key: storageKey,
+      ResponseContentDisposition: `${disposition}; filename="${encodeURIComponent(originalName || 'file')}"`,
+      ResponseContentType: mimeType || 'application/octet-stream'
+    });
+    return getSignedUrl(client, command, { expiresIn });
+  }
+
+  async resolveDownloadOrStream(storageKey, options = {}) {
+    const missingMessage = options.missingMessage || 'File is missing from storage';
+    if (this.isS3Configured()) {
+      const exists = await this.objectExists(storageKey);
+      if (!exists) {
+        const error = new Error(missingMessage);
+        error.statusCode = 404;
+        throw error;
+      }
+      const presignedUrl = await this.createPresignedDownloadUrl(storageKey, options);
+      return { presignedUrl, filePath: null, stream: null, size: null };
+    }
+    return this.resolveReadableAsset(storageKey, missingMessage);
   }
 
   async deleteFile(storageKey) {
